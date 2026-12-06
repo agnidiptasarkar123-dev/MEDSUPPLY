@@ -1,0 +1,52 @@
+name: MedSupply CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: uv sync --dev
+      - name: Lint and format check (Ruff)
+        run: |
+          uv run ruff format --check .
+          uv run ruff check .
+      - name: Strict static type check (Mypy)
+        run: uv run mypy --strict app
+      - name: Run full pytest suite
+        run: uv run pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Lint and format check
+        run: |
+          npm run format:check
+          npm run lint
+      - name: TypeScript strict check and production bundle
+        run: npm run build
+      - name: Run Vitest unit suite
+        run: npm test

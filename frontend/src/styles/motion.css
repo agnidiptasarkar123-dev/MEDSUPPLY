@@ -1,0 +1,103 @@
+@keyframes mesh-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2%, -1.5%, 0) scale(1.03);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ambient-mesh {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  opacity: var(--mesh-opacity);
+}
+
+.ambient-mesh-layer {
+  position: absolute;
+  inset: -12%;
+  filter: blur(96px);
+  animation: mesh-drift 45s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ambient-blob {
+  position: absolute;
+  border-radius: var(--radius-pill);
+}
+
+.ambient-blob-apricot {
+  width: 42vw;
+  height: 42vw;
+  min-width: 280px;
+  min-height: 280px;
+  top: -8%;
+  left: 6%;
+  background: var(--mesh-blob-1);
+}
+
+.ambient-blob-orchid {
+  width: 46vw;
+  height: 46vw;
+  min-width: 300px;
+  min-height: 300px;
+  top: 10%;
+  right: -8%;
+  background: var(--mesh-blob-2);
+}
+
+.ambient-blob-rose {
+  width: 38vw;
+  height: 38vw;
+  min-width: 260px;
+  min-height: 260px;
+  bottom: -10%;
+  left: 24%;
+  background: var(--mesh-blob-3);
+}
+
+.ambient-blob-lemon {
+  width: 34vw;
+  height: 34vw;
+  min-width: 240px;
+  min-height: 240px;
+  bottom: 8%;
+  right: 18%;
+  background: var(--mesh-blob-4);
+}
+
+.interactive-motion {
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease),
+    transform var(--motion-duration-base) var(--motion-ease),
+    box-shadow var(--motion-duration-base) var(--motion-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-mesh-layer {
+    animation: none;
+    will-change: auto;
+  }
+
+  .interactive-motion {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .ambient-mesh {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .ambient-mesh {
+    display: none;
+  }
+}

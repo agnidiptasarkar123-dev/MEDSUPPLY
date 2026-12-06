@@ -1,0 +1,214 @@
+:root,
+[data-theme="light"] {
+  /* Core Dawn Palette */
+  --canvas: #f6efe9;
+  --surface-opaque: #fffdfb;
+  --surface-subtle: #efe5dc;
+  --surface-card: #fcf8f4;
+  --ink: #2a1f2d;
+  --ink-muted: #5e4f63;
+  --accent: #6b3fa0;
+  --accent-hover: #573085;
+  --accent-contrast: #fffdfb;
+  --accent-soft: #eee6f7;
+  --accent-warm: #ff9f6b;
+  --rose: #f4a6b8;
+  --saffron: #f2b84b;
+  --lemon-pale: #f7e3a1;
+  --critical: #c2381a;
+  --healthy: #0e7a6b;
+
+  /* Glass Layers */
+  --glass-base-bg: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.72),
+    rgba(255, 255, 255, 0.46)
+  );
+  --glass-raised-bg: linear-gradient(
+    135deg,
+    rgba(255, 253, 251, 0.84),
+    rgba(255, 251, 248, 0.64)
+  );
+  --glass-border: rgba(255, 255, 255, 0.62);
+  --glass-inset-highlight: rgba(255, 255, 255, 0.78);
+  --glass-fallback-bg: #fcf8f4;
+  --glass-raised-fallback-bg: #fffdfb;
+
+  /* Borders & Shadows */
+  --border-hairline: rgba(42, 31, 45, 0.14);
+  --border-control: rgba(42, 31, 45, 0.5);
+  --shadow-soft: 0 12px 40px -12px rgba(107, 63, 160, 0.22);
+  --shadow-raised: 0 18px 46px -14px rgba(107, 63, 160, 0.28);
+  --focus-ring: #6b3fa0;
+
+  /* Semantic Status System (Foregrounds verified >= 4.5:1 over backgrounds) */
+  --status-critical-bg: #fdf1ed;
+  --status-critical-fg: #a82d13;
+  --status-critical-border: #c2381a;
+
+  --status-high-bg: #fcf2dc;
+  --status-high-fg: #6f4504;
+  --status-high-border: #b37409;
+
+  --status-medium-bg: #f1eaf9;
+  --status-medium-fg: #542e83;
+  --status-medium-border: #6b3fa0;
+
+  --status-low-bg: #ebf7f5;
+  --status-low-fg: #0e7a6b;
+  --status-low-border: #0e7a6b;
+
+  --status-healthy-bg: #ebf7f5;
+  --status-healthy-fg: #0e7a6b;
+  --status-healthy-border: #0e7a6b;
+
+  --status-unknown-bg: #efe8e2;
+  --status-unknown-fg: #4a3b50;
+  --status-unknown-border: #7b6982;
+
+  --status-proposed-bg: #fff1e9;
+  --status-proposed-fg: #8c340b;
+  --status-proposed-border: #c8521b;
+
+  --status-approved-bg: #ebf7f5;
+  --status-approved-fg: #0e7a6b;
+  --status-approved-border: #0e7a6b;
+
+  --status-rejected-bg: #fdf0f3;
+  --status-rejected-fg: #932040;
+  --status-rejected-border: #b83358;
+
+  --status-transit-bg: #f1eaf9;
+  --status-transit-fg: #542e83;
+  --status-transit-border: #6b3fa0;
+
+  --status-hypothetical-bg: #fdf5e4;
+  --status-hypothetical-fg: #5e4406;
+  --status-hypothetical-border: #9a700d;
+
+  /* Interactive Danger CTA */
+  --danger-bg: #a82d13;
+  --danger-hover-bg: #88230d;
+  --danger-fg: #fffdfb;
+  --danger-border: #781e0b;
+
+  /* Mesh Opacities */
+  --mesh-opacity: 0.34;
+  --mesh-blob-1: #ff9f6b;
+  --mesh-blob-2: #6b3fa0;
+  --mesh-blob-3: #f4a6b8;
+  --mesh-blob-4: #f7e3a1;
+
+  /* Organic KPI Blob Fills */
+  --kpi-blob-1: rgba(255, 159, 107, 0.24);
+  --kpi-blob-2: rgba(244, 166, 184, 0.26);
+  --kpi-blob-3: rgba(242, 184, 75, 0.26);
+  --kpi-blob-4: rgba(107, 63, 160, 0.14);
+}
+
+[data-theme="dark"] {
+  /* Core Dusk Palette — Mulberry & Raised Plum */
+  --canvas: #21122b;
+  --surface-opaque: #2c1939;
+  --surface-subtle: #382148;
+  --surface-card: #281634;
+  --ink: #f5ecf2;
+  --ink-muted: #cdb9d0;
+  --accent: #c9a7eb;
+  --accent-hover: #dabef5;
+  --accent-contrast: #21122b;
+  --accent-soft: rgba(201, 167, 235, 0.18);
+  --accent-warm: #ffb085;
+  --rose: #f5b3c2;
+  --saffron: #f6c969;
+  --lemon-pale: #fae8ae;
+  --critical: #ff9b82;
+  --healthy: #6be3ce;
+
+  /* Glass Layers */
+  --glass-base-bg: linear-gradient(
+    135deg,
+    rgba(50, 29, 64, 0.84),
+    rgba(39, 21, 52, 0.72)
+  );
+  --glass-raised-bg: linear-gradient(
+    135deg,
+    rgba(60, 35, 76, 0.9),
+    rgba(46, 25, 60, 0.78)
+  );
+  --glass-border: rgba(201, 167, 235, 0.24);
+  --glass-inset-highlight: rgba(245, 236, 242, 0.14);
+  --glass-fallback-bg: #2c1939;
+  --glass-raised-fallback-bg: #362045;
+
+  /* Borders & Subtle Depth */
+  --border-hairline: rgba(245, 236, 242, 0.16);
+  --border-control: rgba(205, 185, 208, 0.52);
+  --shadow-soft: 0 14px 38px -12px rgba(10, 4, 15, 0.65);
+  --shadow-raised: 0 20px 48px -14px rgba(10, 4, 15, 0.75);
+  --focus-ring: #ffb085;
+
+  /* Semantic Status System (Verified >= 4.5:1 on dark plum backgrounds) */
+  --status-critical-bg: #451d26;
+  --status-critical-fg: #ffaa94;
+  --status-critical-border: #ff8c70;
+
+  --status-high-bg: #3f2d18;
+  --status-high-fg: #fbd074;
+  --status-high-border: #eab349;
+
+  --status-medium-bg: #38234d;
+  --status-medium-fg: #d9bef4;
+  --status-medium-border: #b68ce3;
+
+  --status-low-bg: #153338;
+  --status-low-fg: #75ead6;
+  --status-low-border: #48cbb5;
+
+  --status-healthy-bg: #153338;
+  --status-healthy-fg: #75ead6;
+  --status-healthy-border: #48cbb5;
+
+  --status-unknown-bg: #382942;
+  --status-unknown-fg: #dfd0e3;
+  --status-unknown-border: #9f8aa6;
+
+  --status-proposed-bg: #45261e;
+  --status-proposed-fg: #ffc09e;
+  --status-proposed-border: #f59460;
+
+  --status-approved-bg: #153338;
+  --status-approved-fg: #75ead6;
+  --status-approved-border: #48cbb5;
+
+  --status-rejected-bg: #451e31;
+  --status-rejected-fg: #f9b9c8;
+  --status-rejected-border: #e57a96;
+
+  --status-transit-bg: #38234d;
+  --status-transit-fg: #d9bef4;
+  --status-transit-border: #b68ce3;
+
+  --status-hypothetical-bg: #3e2e19;
+  --status-hypothetical-fg: #fce9b4;
+  --status-hypothetical-border: #eab349;
+
+  /* Interactive Danger CTA */
+  --danger-bg: #a82d13;
+  --danger-hover-bg: #c2381a;
+  --danger-fg: #fffdfb;
+  --danger-border: #ff9b82;
+
+  /* Mesh Opacities */
+  --mesh-opacity: 0.42;
+  --mesh-blob-1: #5a2b52;
+  --mesh-blob-2: #4b2b74;
+  --mesh-blob-3: #632b45;
+  --mesh-blob-4: #4f3d28;
+
+  /* Organic KPI Blob Fills */
+  --kpi-blob-1: rgba(255, 176, 133, 0.16);
+  --kpi-blob-2: rgba(245, 179, 194, 0.16);
+  --kpi-blob-3: rgba(246, 201, 105, 0.16);
+  --kpi-blob-4: rgba(201, 167, 235, 0.16);
+}
