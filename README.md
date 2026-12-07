@@ -117,3 +117,4 @@ MedSupply's original application source code, documentation, and project-created
 - **Conditions**: Preserve the copyright notice and MIT permission notice across substantial portions of the Software; provided "AS IS" without warranty or liability.
 - **Scope boundary**: The MIT software license does not grant trademark rights to the MedSupply name or brand marks, and third-party libraries or typography fonts retain their original licenses.
 - **Third-Party Packages & Font Attributions**: See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (preserving SIL Open Font License 1.1 notices for bundled `Fraunces` and `Instrument Sans`).
+# MEDSUPPLY
