@@ -42,3 +42,6 @@ test-results/
 .env
 .env.*
 !.env.example
+
+# Vercel local project configuration
+.vercel/
