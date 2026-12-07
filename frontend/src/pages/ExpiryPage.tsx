@@ -20,6 +20,7 @@ import {
   Table,
 } from "../components/primitives";
 import type { ExpiryOverviewData } from "../types/api";
+import { DEFAULT_DISPLAY_TIMEZONE, formatDisplayDate } from "../utils/datetime";
 
 export default function ExpiryPage() {
   const [data, setData] = useState<ExpiryOverviewData | null>(null);
@@ -73,9 +74,14 @@ export default function ExpiryPage() {
           description="Module 02 FEFO batch consumption simulation comparing remaining shelf life against projected demand, including low/expected/high demand sensitivity scenarios."
           actions={
             data && (
-              <Chip tone="neutral">
-                As of {data.as_of_date} · Window {data.expiry_window_days}d
-              </Chip>
+              <div className="flex-row" style={{ flexWrap: "wrap" }}>
+                <Chip tone="neutral">
+                  Snapshot Date:{" "}
+                  {formatDisplayDate(data.as_of_date, DEFAULT_DISPLAY_TIMEZONE)}{" "}
+                  · Window {data.expiry_window_days}d
+                </Chip>
+                <Chip tone="hypothetical">Simulated Data</Chip>
+              </div>
             )
           }
         />

@@ -24,6 +24,10 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import {
+  DEFAULT_DISPLAY_TIMEZONE,
+  formatDisplayDateTime,
+} from "../utils/datetime";
 import { BrandEmblem } from "./illustrations/EmptyIllustrations";
 import { Button, Chip, Dialog, IconButton } from "./primitives";
 
@@ -115,6 +119,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [clockTick, setClockTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setClockTick(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const currentNav =
     NAV_ITEMS.find((n) =>
@@ -223,16 +233,22 @@ export function AppShell({ children }: { children: ReactNode }) {
               paddingTop: "12px",
               display: "flex",
               flexDirection: "column",
-              gap: "8px",
+              gap: "6px",
             }}
           >
-            <span className="eyebrow">Scope</span>
+            <span className="eyebrow">Scope &amp; Environment</span>
             <span style={{ fontSize: "13px", fontWeight: 600 }}>
               {user?.assigned_facility_id ?? "Full Regional Network"}
             </span>
             <span className="text-muted" style={{ fontSize: "12px" }}>
-              Simulated dataset active
+              App Time ({DEFAULT_DISPLAY_TIMEZONE}):{" "}
+              {formatDisplayDateTime(new Date(clockTick))}
             </span>
+            <Chip tone="hypothetical">
+              {user?.role.startsWith("DEMO_")
+                ? `SYNTHETIC DEMO SANDBOX${user.sandbox_id ? ` · ${user.sandbox_id}` : ""}`
+                : "SIMULATED DATA"}
+            </Chip>
           </div>
         </aside>
 

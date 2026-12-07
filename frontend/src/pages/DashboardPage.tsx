@@ -1,8 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, FileSearch, ShieldCheck } from "lucide-react";
+import {
+  ArrowRight,
+  FileSearch,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+} from "lucide-react";
 import { api } from "../api/endpoints";
-import { ForecastBandChart, NetworkTopologySvg } from "../components/Charts";
+import {
+  NetworkTopologySvg,
+  TimeSeriesSupplyChart,
+} from "../components/Charts";
 import {
   ExplanationDrawer,
   type ExplanationTarget,
@@ -13,45 +24,150 @@ import {
   EmptyState,
   ErrorState,
   GlassSurface,
+  Input,
   MetricDisplay,
   PageContainer,
   SectionHeader,
+  Select,
   Skeleton,
   StatusBadge,
   Surface,
   Table,
+  Tabs,
 } from "../components/primitives";
 import type {
   DashboardSummaryData,
-  ForecastResponse,
+  DashboardTimeSeriesData,
+  DashboardTimeSeriesPoint,
   NetworkOverviewData,
+  TimeSeriesRangeKey,
 } from "../types/api";
+import {
+  DEFAULT_DISPLAY_TIMEZONE,
+  formatDisplayDate,
+  formatDisplayDateTime,
+  formatRelativeAge,
+} from "../utils/datetime";
+
+const RANGE_TABS: Array<{ key: TimeSeriesRangeKey; label: string }> = [
+  { key: "7D", label: "7D" },
+  { key: "1M", label: "1M" },
+  { key: "6M", label: "6M" },
+  { key: "1Y", label: "1Y" },
+  { key: "CUSTOM", label: "Custom" },
+];
+
+const POLL_INTERVAL_MS = 30_000;
+const STALE_THRESHOLD_MS = 90_000;
+
+function addDaysIso(isoDate: string, deltaDays: number): string {
+  const base = new Date(`${isoDate}T12:00:00Z`);
+  if (Number.isNaN(base.getTime())) return isoDate;
+  base.setUTCDate(base.getUTCDate() + deltaDays);
+  return base.toISOString().slice(0, 10);
+}
+
+function advanceSimulatedPoints(
+  basePoints: DashboardTimeSeriesPoint[],
+  simDayOffset: number,
+): { points: DashboardTimeSeriesPoint[]; simDate: string } {
+  if (basePoints.length === 0 || simDayOffset <= 0) {
+    return {
+      points: basePoints,
+      simDate: basePoints.at(-1)?.end_date ?? "",
+    };
+  }
+  const cloned = basePoints.map((p) => ({ ...p }));
+  let lastPoint = cloned[cloned.length - 1]!;
+  let runningStock = lastPoint.inventory_level_units;
+  const avgDemand =
+    cloned.reduce((acc, p) => acc + p.demand_units, 0) /
+    Math.max(1, cloned.length);
+
+  for (let step = 1; step <= simDayOffset; step++) {
+    const nextDate = addDaysIso(lastPoint.end_date, 1);
+    const waveFactor = 0.9 + (step % 5) * 0.05;
+    const demand = Number((avgDemand * waveFactor).toFixed(2));
+    const receipt = step % 6 === 0 ? Math.round(avgDemand * 4.5) : 0;
+    runningStock = Math.max(
+      0,
+      Number((runningStock + receipt - demand).toFixed(1)),
+    );
+
+    const nextPt: DashboardTimeSeriesPoint = {
+      bucket_key: `sim-${nextDate}`,
+      label: nextDate,
+      start_date: nextDate,
+      end_date: nextDate,
+      demand_units: demand,
+      inventory_level_units: runningStock,
+      lower_demand_bound: Number((demand * 0.82).toFixed(2)),
+      upper_demand_bound: Number((demand * 1.18).toFixed(2)),
+      series_kind: "FORECAST",
+      receipts_units: receipt,
+    };
+    cloned.push(nextPt);
+    if (cloned.length > Math.max(14, basePoints.length)) {
+      cloned.shift();
+    }
+    lastPoint = nextPt;
+  }
+
+  return {
+    points: cloned,
+    simDate: lastPoint.end_date,
+  };
+}
 
 export default function DashboardPage() {
   const [dash, setDash] = useState<DashboardSummaryData | null>(null);
-  const [heroForecast, setHeroForecast] = useState<ForecastResponse | null>(
-    null,
-  );
   const [network, setNetwork] = useState<NetworkOverviewData | null>(null);
+  const [series, setSeries] = useState<DashboardTimeSeriesData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [seriesLoading, setSeriesLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [explainTarget, setExplainTarget] = useState<ExplanationTarget | null>(
     null,
   );
 
-  const loadAll = () => {
+  // Pair & Range controls
+  const [selectedFacility, setSelectedFacility] = useState<string>("");
+  const [selectedMedicine, setSelectedMedicine] = useState<string>("");
+  const [rangeKey, setRangeKey] = useState<TimeSeriesRangeKey>("1M");
+  const [customStart, setCustomStart] = useState<string>("");
+  const [customEnd, setCustomEnd] = useState<string>("");
+
+  // Time & Polling state
+  const [lastRefreshedMs, setLastRefreshedMs] = useState<number | null>(null);
+  const [clockNowMs, setClockNowMs] = useState<number>(() => Date.now());
+
+  // UI-only Demo Simulation playback state
+  const [isPlayingSim, setIsPlayingSim] = useState(false);
+  const [simSpeed, setSimSpeed] = useState<1 | 5>(1);
+  const [simDayOffset, setSimDayOffset] = useState(0);
+
+  const pollInFlight = useRef(false);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setClockNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const loadCore = useCallback((silent = false) => {
     const ctrl = new AbortController();
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
 
     Promise.all([
       api.dashboard(ctrl.signal),
-      api.forecasts({}, ctrl.signal),
       api.network(undefined, ctrl.signal),
     ])
-      .then(([dashRes, fcRes, netRes]) => {
+      .then(([dashRes, netRes]) => {
         setDash(dashRes.data);
         setNetwork(netRes.data);
+        setLastRefreshedMs(Date.now());
 
         const urgentRow =
           dashRes.data.status_matrix.find(
@@ -62,37 +178,144 @@ export default function DashboardPage() {
           ) ??
           dashRes.data.status_matrix[0];
 
-        const matchedFc = urgentRow
-          ? fcRes.data.items.find(
-              (f) =>
-                f.facility_id === urgentRow.facility_id &&
-                f.medicine_id === urgentRow.medicine_id,
-            )
-          : fcRes.data.items[0];
-        setHeroForecast(matchedFc ?? fcRes.data.items[0] ?? null);
+        if (urgentRow) {
+          setSelectedFacility((prev) => prev || urgentRow.facility_id);
+          setSelectedMedicine((prev) => prev || urgentRow.medicine_id);
+        }
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (!silent) setError(err);
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+        pollInFlight.current = false;
+      });
+
+    return () => ctrl.abort();
+  }, []);
+
+  useEffect(() => {
+    return loadCore(false);
+  }, [loadCore]);
+
+  useEffect(() => {
+    if (!dash) return;
+    const ctrl = new AbortController();
+    setSeriesLoading(true);
+
+    api
+      .dashboardTimeseries(
+        {
+          facility_id: selectedFacility || undefined,
+          medicine_id: selectedMedicine || undefined,
+          range: rangeKey,
+          start_date:
+            rangeKey === "CUSTOM" && customStart ? customStart : undefined,
+          end_date: rangeKey === "CUSTOM" && customEnd ? customEnd : undefined,
+        },
+        ctrl.signal,
+      )
+      .then((res) => {
+        setSeries(res.data);
+        setLastRefreshedMs(Date.now());
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setError(err);
       })
-      .finally(() => setLoading(false));
+      .finally(() => setSeriesLoading(false));
 
     return () => ctrl.abort();
-  };
+  }, [
+    dash,
+    selectedFacility,
+    selectedMedicine,
+    rangeKey,
+    customStart,
+    customEnd,
+  ]);
 
+  // Controlled 30s live polling when simulation playback is paused
   useEffect(() => {
-    return loadAll();
-  }, []);
+    if (isPlayingSim) return;
+    const id = window.setInterval(() => {
+      if (pollInFlight.current) return;
+      pollInFlight.current = true;
+      loadCore(true);
+    }, POLL_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [isPlayingSim, loadCore]);
+
+  // UI-only deterministic simulation ticker (never mutates backend DB)
+  useEffect(() => {
+    if (!isPlayingSim) return;
+    const stepMs = simSpeed === 5 ? 360 : 1200;
+    const id = window.setInterval(() => {
+      setSimDayOffset((prev) => (prev >= 30 ? 1 : prev + 1));
+    }, stepMs);
+    return () => window.clearInterval(id);
+  }, [isPlayingSim, simSpeed]);
 
   const urgentRow = useMemo(() => {
     if (!dash) return null;
+    if (selectedFacility && selectedMedicine) {
+      const matched = dash.status_matrix.find(
+        (r) =>
+          r.facility_id === selectedFacility &&
+          r.medicine_id === selectedMedicine,
+      );
+      if (matched) return matched;
+    }
     return (
       dash.status_matrix.find((r) => r.stockout_risk_tier === "CRITICAL") ??
       dash.status_matrix.find((r) => r.stockout_risk_tier === "HIGH") ??
       dash.status_matrix[0] ??
       null
     );
+  }, [dash, selectedFacility, selectedMedicine]);
+
+  const facilityOptions = useMemo(() => {
+    if (!dash) return [];
+    const seen = new Map<string, string>();
+    for (const r of dash.status_matrix) {
+      if (!seen.has(r.facility_id)) seen.set(r.facility_id, r.facility_name);
+    }
+    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
   }, [dash]);
+
+  const medicineOptions = useMemo(() => {
+    if (!dash) return [];
+    const seen = new Map<string, string>();
+    for (const r of dash.status_matrix) {
+      if (!seen.has(r.medicine_id)) seen.set(r.medicine_id, r.medicine_name);
+    }
+    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+  }, [dash]);
+
+  const displaySeries = useMemo(() => {
+    if (!series) return null;
+    if (simDayOffset === 0) {
+      return {
+        points: series.points,
+        simDate: null as string | null,
+      };
+    }
+    return advanceSimulatedPoints(series.points, simDayOffset);
+  }, [series, simDayOffset]);
+
+  const displayTz = dash?.display_timezone ?? DEFAULT_DISPLAY_TIMEZONE;
+  const isDataStale =
+    lastRefreshedMs !== null &&
+    clockNowMs - lastRefreshedMs > STALE_THRESHOLD_MS;
+
+  const currentClockText = formatDisplayDateTime(
+    new Date(clockNowMs),
+    displayTz,
+  );
+  const snapshotTimeText = dash
+    ? formatDisplayDateTime(dash.snapshot_generated_at_utc, displayTz)
+    : "Loading...";
 
   return (
     <PageContainer>
@@ -103,10 +326,29 @@ export default function DashboardPage() {
           description="Live coordinator command canvas synthesizing stockout forecasts, expiry exposure, redistribution proposals, procurement orders, and network bottlenecks."
           actions={
             dash && (
-              <div className="flex-row">
-                <Chip tone="neutral">As of {dash.as_of_date}</Chip>
-                <Chip tone="accent">Seed #{dash.simulator_seed}</Chip>
-                <Chip tone="hypothetical">Simulated Data</Chip>
+              <div className="flex-row" style={{ flexWrap: "wrap" }}>
+                <Chip tone="neutral">
+                  App Time ({displayTz}): {currentClockText}
+                </Chip>
+                <Chip tone="neutral">
+                  Snapshot Date: {formatDisplayDate(dash.as_of_date, displayTz)}
+                </Chip>
+                <Chip tone="neutral">Snapshot Sync: {snapshotTimeText}</Chip>
+                <Chip tone={isDataStale ? "hypothetical" : "neutral"}>
+                  Last Updated: {formatRelativeAge(lastRefreshedMs, clockNowMs)}
+                  {isDataStale ? " · Stale" : ""}
+                </Chip>
+                <Chip tone="hypothetical">
+                  Simulated Data · Seed #{dash.simulator_seed}
+                </Chip>
+                <Button
+                  size="sm"
+                  aria-label="Refresh dashboard data now"
+                  onClick={() => loadCore(false)}
+                >
+                  <RefreshCw size={14} aria-hidden="true" />
+                  <span>Refresh</span>
+                </Button>
               </div>
             )
           }
@@ -130,7 +372,9 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {Boolean(error) && <ErrorState error={error} onRetry={loadAll} />}
+      {Boolean(error) && (
+        <ErrorState error={error} onRetry={() => loadCore(false)} />
+      )}
 
       {!loading && !error && !dash && (
         <EmptyState
@@ -142,10 +386,13 @@ export default function DashboardPage() {
       {!loading && !error && dash && (
         <div className="bento-grid">
           <div className="bento-left-stack">
-            {/* Asymmetric Hero Forecast Card */}
+            {/* Asymmetric Hero Time-Series Card */}
             <GlassSurface level="raised" heroShape className="bento-hero">
               <div className="stack-md">
-                <div className="flex-between">
+                <div
+                  className="flex-between"
+                  style={{ gap: "12px", flexWrap: "wrap" }}
+                >
                   <div>
                     <span className="eyebrow">Signature Priority Watch</span>
                     <h2
@@ -154,16 +401,26 @@ export default function DashboardPage() {
                     >
                       {urgentRow
                         ? `${urgentRow.facility_name} — ${urgentRow.medicine_name}`
-                        : "Facility Demand & Cover Outlook"}
+                        : "Facility Demand & Inventory Trajectory"}
                     </h2>
                   </div>
-                  {urgentRow && (
-                    <StatusBadge status={urgentRow.stockout_risk_tier} />
-                  )}
+                  <div className="flex-row">
+                    {isPlayingSim && displaySeries?.simDate && (
+                      <Chip tone="hypothetical">
+                        Simulation Clock: {displaySeries.simDate} ({simSpeed}x)
+                      </Chip>
+                    )}
+                    {urgentRow && (
+                      <StatusBadge status={urgentRow.stockout_risk_tier} />
+                    )}
+                  </div>
                 </div>
 
                 {urgentRow && (
-                  <div className="flex-between">
+                  <div
+                    className="flex-between"
+                    style={{ flexWrap: "wrap", gap: "12px" }}
+                  >
                     <div>
                       <div className="type-hero-display num-tabular">
                         {urgentRow.usable_stock} {urgentRow.unit}
@@ -174,7 +431,7 @@ export default function DashboardPage() {
                           : "Forecast demand rate pending calibration"}
                       </p>
                     </div>
-                    <div className="flex-row">
+                    <div className="flex-row" style={{ flexWrap: "wrap" }}>
                       <Button
                         size="sm"
                         onClick={() =>
@@ -199,17 +456,215 @@ export default function DashboardPage() {
                   </div>
                 )}
 
-                {heroForecast && (
-                  <ForecastBandChart
-                    points={heroForecast.daily_forecasts.slice(0, 14)}
-                    unit={heroForecast.unit}
-                    title={`14-Day Demand Horizon · ${heroForecast.facility_id} (${heroForecast.medicine_id})`}
-                    stockoutLabel={
-                      heroForecast.predicted_stockout_date
-                        ? `Stockout projected ${heroForecast.predicted_stockout_date}`
-                        : null
-                    }
-                  />
+                {/* Pair Selection, Time Range & UI-Only Simulation Controls */}
+                <Surface variant="subtle" padding="sm">
+                  <div className="stack-sm">
+                    <div className="form-grid">
+                      <Select
+                        label="Facility"
+                        value={selectedFacility}
+                        onChange={(ev) => {
+                          setSelectedFacility(ev.target.value);
+                          setSimDayOffset(0);
+                        }}
+                      >
+                        {facilityOptions.map((fac) => (
+                          <option key={fac.id} value={fac.id}>
+                            {fac.id} — {fac.name}
+                          </option>
+                        ))}
+                      </Select>
+                      <Select
+                        label="Medicine"
+                        value={selectedMedicine}
+                        onChange={(ev) => {
+                          setSelectedMedicine(ev.target.value);
+                          setSimDayOffset(0);
+                        }}
+                      >
+                        {medicineOptions.map((med) => (
+                          <option key={med.id} value={med.id}>
+                            {med.id} — {med.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+
+                    <div
+                      className="flex-between"
+                      style={{ gap: "10px", flexWrap: "wrap" }}
+                    >
+                      <Tabs
+                        label="Time series range selector"
+                        items={RANGE_TABS}
+                        activeKey={rangeKey}
+                        onChange={(k) => {
+                          setRangeKey(k as TimeSeriesRangeKey);
+                          setSimDayOffset(0);
+                        }}
+                      />
+
+                      <div className="flex-row" style={{ flexWrap: "wrap" }}>
+                        <Button
+                          size="sm"
+                          variant={isPlayingSim ? "primary" : "secondary"}
+                          onClick={() => setIsPlayingSim((v) => !v)}
+                        >
+                          {isPlayingSim ? (
+                            <Pause size={14} aria-hidden="true" />
+                          ) : (
+                            <Play size={14} aria-hidden="true" />
+                          )}
+                          <span>
+                            {isPlayingSim
+                              ? "Pause simulation"
+                              : "Play simulation"}
+                          </span>
+                        </Button>
+                        <Button
+                          size="sm"
+                          aria-pressed={simSpeed === 5}
+                          onClick={() => setSimSpeed((s) => (s === 1 ? 5 : 1))}
+                        >
+                          {simSpeed}x speed
+                        </Button>
+                        {simDayOffset > 0 && (
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setIsPlayingSim(false);
+                              setSimDayOffset(0);
+                            }}
+                          >
+                            <RotateCcw size={14} aria-hidden="true" />
+                            <span>Reset playback</span>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {rangeKey === "CUSTOM" && (
+                      <div className="form-grid">
+                        <Input
+                          type="date"
+                          label="Range start date"
+                          value={customStart || series?.range_start_date || ""}
+                          onChange={(ev) => setCustomStart(ev.target.value)}
+                        />
+                        <Input
+                          type="date"
+                          label="Range end date"
+                          value={customEnd || series?.range_end_date || ""}
+                          onChange={(ev) => setCustomEnd(ev.target.value)}
+                        />
+                      </div>
+                    )}
+
+                    {/* Month-by-month quick navigation strip for long ranges */}
+                    {series &&
+                      (rangeKey === "6M" || rangeKey === "1Y") &&
+                      series.monthly_strip.length > 0 && (
+                        <div
+                          className="flex-row"
+                          role="group"
+                          aria-label="Month navigation strip"
+                          style={{ flexWrap: "wrap" }}
+                        >
+                          {series.monthly_strip.map((m) => (
+                            <button
+                              key={m.month_key}
+                              type="button"
+                              className="ms-btn ms-btn-sm"
+                              onClick={() => {
+                                const firstDay = `${m.month_key}-01`;
+                                const monthDate = new Date(
+                                  `${firstDay}T12:00:00Z`,
+                                );
+                                monthDate.setUTCMonth(
+                                  monthDate.getUTCMonth() + 1,
+                                );
+                                monthDate.setUTCDate(0);
+                                const lastDay = monthDate
+                                  .toISOString()
+                                  .slice(0, 10);
+                                setRangeKey("CUSTOM");
+                                setCustomStart(firstDay);
+                                setCustomEnd(lastDay);
+                              }}
+                              title={`Inspect ${m.label} daily view`}
+                            >
+                              {m.label} ({Math.round(m.total_demand_units)}u)
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                  </div>
+                </Surface>
+
+                {seriesLoading && !series && (
+                  <Skeleton height={220} label="Loading time series chart" />
+                )}
+
+                {series && displaySeries && (
+                  <>
+                    <div
+                      className="flex-row num-tabular"
+                      style={{
+                        gap: "14px",
+                        flexWrap: "wrap",
+                        fontSize: "var(--text-xs)",
+                        color: "var(--ink-muted)",
+                      }}
+                    >
+                      <span>
+                        Window:{" "}
+                        <strong>
+                          {series.range_start_date} → {series.range_end_date}
+                        </strong>
+                      </span>
+                      <span>
+                        Demand:{" "}
+                        <strong>
+                          {Math.round(
+                            series.total_demand_units,
+                          ).toLocaleString()}{" "}
+                          {series.unit}
+                        </strong>
+                      </span>
+                      <span>
+                        Receipts:{" "}
+                        <strong>
+                          {Math.round(
+                            series.total_receipts_units,
+                          ).toLocaleString()}{" "}
+                          {series.unit}
+                        </strong>
+                      </span>
+                      <span>
+                        Net Stock Change:{" "}
+                        <strong>
+                          {series.net_stock_change_units >= 0 ? "+" : ""}
+                          {Math.round(
+                            series.net_stock_change_units,
+                          ).toLocaleString()}{" "}
+                          {series.unit}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <TimeSeriesSupplyChart
+                      points={displaySeries.points}
+                      unit={series.unit}
+                      granularity={series.granularity}
+                      isSimulatedLive={simDayOffset > 0 || isPlayingSim}
+                      title={`${series.range_key} Demand & Inventory · ${series.facility_id} (${series.medicine_id})`}
+                      stockoutLabel={
+                        series.predicted_stockout_date
+                          ? `Stockout projected ${series.predicted_stockout_date}`
+                          : null
+                      }
+                    />
+                  </>
                 )}
               </div>
             </GlassSurface>

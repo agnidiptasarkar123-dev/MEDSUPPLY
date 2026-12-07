@@ -361,3 +361,44 @@ def compute_fragmentation_components(graph: RegionalDependencyGraph) -> int:
                     visited.add(nbr)
                     q.append(nbr)
     return components
+
+
+def compute_strongly_connected_components(graph: RegionalDependencyGraph) -> int:
+    """Count directed strongly connected components (Tarjan) across facility nodes."""
+    if not graph.facility_ids:
+        return 0
+    index_counter = 0
+    indices: dict[str, int] = {}
+    lowlink: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    scc_count = 0
+
+    def strongconnect(node: str) -> None:
+        nonlocal index_counter, scc_count
+        indices[node] = index_counter
+        lowlink[node] = index_counter
+        index_counter += 1
+        stack.append(node)
+        on_stack.add(node)
+
+        for link in graph.adj.get(node, ()):
+            nbr = link.to_facility_id
+            if nbr not in indices:
+                strongconnect(nbr)
+                lowlink[node] = min(lowlink[node], lowlink[nbr])
+            elif nbr in on_stack:
+                lowlink[node] = min(lowlink[node], indices[nbr])
+
+        if lowlink[node] == indices[node]:
+            scc_count += 1
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                if w == node:
+                    break
+
+    for fid in graph.facility_ids:
+        if fid not in indices:
+            strongconnect(fid)
+    return scc_count

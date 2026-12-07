@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from app.core.security.permissions import UserRole
+from app.core.security.permissions import UserRole, is_pharmacist_role
 from app.engine.decision_intelligence.domain import DecisionExplanation
 from app.engine.digital_twin.domain import (
     DigitalTwinSimulationResult,
@@ -112,7 +112,7 @@ class AuthorisedReportScope(BaseModel):
         if self.assigned_facility_id is not None:
             cleaned = validate_text_id(self.assigned_facility_id, "assigned_facility_id")
             object.__setattr__(self, "assigned_facility_id", cleaned)
-        if self.role == UserRole.PHARMACIST and self.assigned_facility_id is None:
+        if is_pharmacist_role(self.role) and self.assigned_facility_id is None:
             raise ReportingValidationError(
                 "Facility-scoped PHARMACIST requires an explicit assigned_facility_id."
             )

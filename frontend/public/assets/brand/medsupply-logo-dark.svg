@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" width="420" height="96" role="img" aria-label="MedSupply Clinical Intelligence Dark Surface Variant">
+  <defs>
+    <mask id="ms-dark-cross">
+      <rect width="128" height="128" fill="#ffffff" />
+      <rect x="54" y="42" width="20" height="44" rx="4" fill="#000000" />
+      <rect x="42" y="54" width="44" height="20" rx="4" fill="#000000" />
+    </mask>
+  </defs>
+  <rect width="420" height="96" rx="20" fill="#21122B" />
+  <g transform="translate(8,8) scale(0.625)">
+    <g mask="url(#ms-dark-cross)">
+      <path d="M64 16 C40 16 18 32 16 56 C15 69 22 80 34 84 C47 88 54 74 64 64 Z" fill="#FFB085" />
+      <path d="M16 56 C14 82 32 110 62 112 C69 112 72 96 66 80 C60 66 36 62 16 56 Z" fill="#F5B3C2" />
+      <path d="M64 16 C92 16 114 38 112 64 C111 76 102 82 88 78 C74 74 66 56 64 16 Z" fill="#C9A7EB" />
+      <path d="M62 112 C94 114 114 90 112 64 C96 58 76 62 66 76 C58 88 56 106 62 112 Z" fill="#8B5EC4" />
+    </g>
+    <path d="M31 74 Q42 94 58 98" fill="none" stroke="#FFFDFB" stroke-width="2.5" stroke-linecap="round" />
+    <path d="M84 36 Q99 50 96 72 Q91 89 72 96" fill="none" stroke="#FFFDFB" stroke-width="2.75" stroke-linecap="round" />
+    <circle cx="31" cy="74" r="4" fill="#FFFDFB" />
+    <circle cx="84" cy="36" r="4" fill="#FFFDFB" />
+    <circle cx="96" cy="72" r="4.5" fill="#FFFDFB" />
+    <circle cx="72" cy="96" r="3.5" fill="#FFFDFB" />
+  </g>
+  <text x="104" y="48" font-family="Fraunces, Georgia, serif" font-size="38" font-weight="600" letter-spacing="-0.6" fill="#F5ECF2">MedSupply</text>
+  <text x="106" y="72" font-family="Instrument Sans, sans-serif" font-size="16" font-weight="500" letter-spacing="0.4" fill="#CDB9D0">Clinical Intelligence</text>
+</svg>

@@ -12,9 +12,10 @@ from app.api.deps import (
     get_request_id,
     require_permission,
 )
-from app.core.security.permissions import Permission
+from app.core.security.permissions import Permission, UserRole
 from app.schemas.common import ApiSuccessResponse
 from app.schemas.platform import PlatformSettingsView, UpdatePlatformSettingsRequest
+from app.services.exceptions import ForbiddenError
 from app.services.platform_service import get_platform_settings, update_platform_settings
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -41,6 +42,11 @@ def patch_settings(
 ) -> ApiSuccessResponse[PlatformSettingsView]:
     """Admin-only audited mutation of tunable forecast, expiry, and safety settings."""
     enforce_write_rate_limit(bucket="settings.update", auth=auth, container=container)
+    if auth.user.role == UserRole.DEMO_ADMIN.value:
+        raise ForbiddenError(
+            code="SANDBOX_ISOLATION_VIOLATION",
+            message="Demo administrator cannot alter global production engine settings.",
+        )
     updated = update_platform_settings(
         db,
         admin_user=auth.user,

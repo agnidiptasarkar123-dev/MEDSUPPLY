@@ -53,9 +53,9 @@ export default function SettingsPage() {
   const [newUserRole, setNewUserRole] = useState<UserRole>("PHARMACIST");
   const [newUserFac, setNewUserFac] = useState("FAC-A");
 
-  const isAdmin = user?.role === "ADMIN";
-  const canEditSettings =
-    user?.role === "ADMIN" || user?.role === "SUPPLY_MANAGER";
+  const isDemoAdmin = user?.role === "DEMO_ADMIN";
+  const isAdmin = user?.role === "ADMIN" || isDemoAdmin;
+  const canEditSettings = user?.role === "ADMIN";
 
   const loadSettings = () => {
     const ctrl = new AbortController();
@@ -231,10 +231,24 @@ export default function SettingsPage() {
 
               {!canEditSettings && (
                 <UnauthorisedState
-                  feature="Modify Regional Configuration Parameters"
-                  requiredRoles={["SUPPLY_MANAGER", "ADMIN"]}
+                  feature="Modify Global Regional Configuration Parameters"
+                  requiredRoles={["ADMIN"]}
                   currentRole={user?.role ?? "VIEWER"}
                 />
+              )}
+              {isDemoAdmin && (
+                <div
+                  className="card-inner"
+                  style={{
+                    background: "var(--status-hypothetical-bg)",
+                    color: "var(--status-hypothetical-fg)",
+                    border: "1px dashed var(--status-hypothetical-border)",
+                  }}
+                >
+                  <strong>Demo Admin Sandbox Mode:</strong> Production engine
+                  parameters are locked. Use the User Directory below or reset
+                  your isolated sandbox workspace.
+                </div>
               )}
 
               <div className="form-grid">
@@ -326,7 +340,7 @@ export default function SettingsPage() {
                 />
               </div>
 
-              {canEditSettings && (
+              {(canEditSettings || isDemoAdmin) && (
                 <div className="flex-between">
                   {isAdmin ? (
                     <Button
@@ -335,15 +349,21 @@ export default function SettingsPage() {
                       onClick={() => setResetConfirmOpen(true)}
                     >
                       <RotateCcw size={15} aria-hidden="true" />
-                      <span>Reset Simulated Regional Baseline</span>
+                      <span>
+                        {isDemoAdmin
+                          ? "Reset Isolated Demo Sandbox"
+                          : "Reset Simulated Regional Baseline"}
+                      </span>
                     </Button>
                   ) : (
                     <span />
                   )}
-                  <Button type="submit" variant="primary" disabled={saving}>
-                    <Save size={15} aria-hidden="true" />
-                    <span>{saving ? "Saving..." : "Save Configuration"}</span>
-                  </Button>
+                  {canEditSettings && (
+                    <Button type="submit" variant="primary" disabled={saving}>
+                      <Save size={15} aria-hidden="true" />
+                      <span>{saving ? "Saving..." : "Save Configuration"}</span>
+                    </Button>
+                  )}
                 </div>
               )}
             </form>
@@ -422,7 +442,7 @@ export default function SettingsPage() {
                     <option value="VIEWER">VIEWER</option>
                     <option value="PHARMACIST">PHARMACIST</option>
                     <option value="SUPPLY_MANAGER">SUPPLY_MANAGER</option>
-                    <option value="ADMIN">ADMIN</option>
+                    {!isDemoAdmin && <option value="ADMIN">ADMIN</option>}
                   </Select>
                   {newUserRole === "PHARMACIST" && (
                     <Select
@@ -470,17 +490,72 @@ export default function SettingsPage() {
                           />
                         </td>
                         <td>
-                          <Button
-                            size="sm"
-                            disabled={u.id === user?.id}
-                            onClick={() =>
-                              void api.users
-                                .toggleActive(u.id, !u.is_active, u.version)
-                                .then(() => loadSettings())
-                            }
+                          <div
+                            className="flex-row"
+                            style={{ flexWrap: "wrap" }}
                           >
-                            {u.is_active ? "Suspend" : "Activate"}
-                          </Button>
+                            {u.id !== user?.id && u.role === "VIEWER" && (
+                              <Button
+                                size="sm"
+                                onClick={() =>
+                                  void api.users
+                                    .updateRoleScope(u.id, {
+                                      role: "PHARMACIST",
+                                      assigned_facility_id: "FAC-B",
+                                      expected_version: u.version,
+                                    })
+                                    .then(() => {
+                                      pushToast(
+                                        `Updated ${u.username} role to PHARMACIST (FAC-B).`,
+                                        "success",
+                                      );
+                                      loadSettings();
+                                    })
+                                }
+                              >
+                                Assign Pharmacist (FAC-B)
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              disabled={u.id === user?.id}
+                              onClick={() =>
+                                void api.users
+                                  .revokeSessions(
+                                    u.id,
+                                    "Admin initiated session revocation",
+                                  )
+                                  .then((res) => {
+                                    pushToast(
+                                      `Revoked ${res.data.sessions_revoked} active session(s) for ${u.username}.`,
+                                      "info",
+                                    );
+                                    loadSettings();
+                                  })
+                              }
+                            >
+                              Revoke Sessions
+                            </Button>
+                            {u.is_active && (
+                              <Button
+                                size="sm"
+                                disabled={u.id === user?.id}
+                                onClick={() =>
+                                  void api.users
+                                    .toggleActive(u.id, false, u.version)
+                                    .then(() => {
+                                      pushToast(
+                                        `Deactivated ${u.username}.`,
+                                        "info",
+                                      );
+                                      loadSettings();
+                                    })
+                                }
+                              >
+                                Deactivate
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}

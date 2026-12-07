@@ -57,8 +57,11 @@ export default function ReportsPage() {
 
   const canGenerate =
     user?.role === "SUPPLY_MANAGER" ||
+    user?.role === "DEMO_SUPPLY_MANAGER" ||
     user?.role === "PHARMACIST" ||
-    user?.role === "ADMIN";
+    user?.role === "DEMO_PHARMACIST" ||
+    user?.role === "ADMIN" ||
+    user?.role === "DEMO_ADMIN";
 
   const loadReports = (openId?: string) => {
     const ctrl = new AbortController();

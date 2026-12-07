@@ -210,8 +210,9 @@ def analyze_supplier_dependencies(
         if shares:
             hhi = round(sum(s.supply_share**2 for s in shares), 6)
             hhi_by_medicine[med_id] = hhi
-            if hhi >= config.high_hhi_threshold and len(sup_opts) > 1:
+            if hhi >= config.high_hhi_threshold:
                 high_conc_meds.append(med_id)
+            if hhi >= config.high_hhi_threshold and len(sup_opts) > 1:
                 sev = (
                     FindingSeverity.HIGH
                     if hhi >= config.critical_hhi_threshold

@@ -2,6 +2,7 @@
 name = "medsupply-backend"
 version = "0.1.0"
 description = "MedSupply Predictive Stockout Intelligence Engine (Module 01)"
+license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "argon2-cffi>=23.1,<26.0",
@@ -40,11 +41,15 @@ markers = [
 
 [tool.coverage.run]
 branch = true
-source = ["app.engine.forecasting"]
+source = ["app"]
 
 [tool.coverage.report]
 show_missing = true
 precision = 2
+exclude_also = [
+  "if __name__ == .__main__.:",
+  "if TYPE_CHECKING:",
+]
 
 [tool.ruff]
 target-version = "py312"

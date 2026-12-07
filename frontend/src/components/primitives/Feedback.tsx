@@ -220,7 +220,7 @@ export function MetricDisplay({
 }: {
   label: string;
   value: string | number;
-  sublabel: string;
+  sublabel: ReactNode;
   blobTone?: 1 | 2 | 3 | 4;
 }) {
   return (

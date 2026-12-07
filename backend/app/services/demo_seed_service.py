@@ -6,6 +6,7 @@ import random
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import resolve_demo_reference_date
 from app.engine.expiry.domain import ExpiryBatch, ExpiryConfig, ExpiryInput, ExpiryMedicineInfo
 from app.engine.expiry.service import analyze_expiry_batch
 from app.engine.forecasting.domain import (
@@ -53,7 +54,6 @@ from app.services.workflow_service import (
 )
 
 DEMO_SEED: int = 20260401
-DEMO_AS_OF_DATE: datetime.date = datetime.date(2026, 4, 15)
 REGIONAL_STATE_KEY: str = "CURRENT_REGION"
 
 
@@ -74,15 +74,18 @@ def _generate_consumption_series(
     records: list[DailyConsumptionRecord] = []
     # Weekday weights: clinics busier Mon/Wed/Fri, lighter weekends
     weekday_mults = (1.14, 1.04, 1.12, 1.02, 1.10, 0.84, 0.74)
-    for days_back in range(90, 0, -1):
+    # Generate trailing 90 days first so Module 01-04 exact baseline draws stay deterministic,
+    # followed by days 365..91 to power genuine 6M / 1Y time-series historical aggregation.
+    for days_back in list(range(90, 0, -1)) + list(range(365, 90, -1)):
         if days_back in missing_offsets:
             continue
         obs_date = as_of_date - datetime.timedelta(days=days_back)
         w_mult = weekday_mults[obs_date.weekday()]
-        seasonal_wave = math.sin((90 - days_back) / 14.0) * amplitude
+        seasonal_wave = math.sin((365 - days_back) / 14.0) * amplitude
         noise = rng.gauss(0.0, max(0.4, base_demand * 0.08))
         qty = max(1, round(base_demand * w_mult + seasonal_wave + noise))
         records.append(DailyConsumptionRecord(date=obs_date, units_used=float(qty)))
+    records.sort(key=lambda r: r.date)
     return HistoricalConsumptionSeries(
         facility_id=facility_id,
         medicine_id=medicine_id,
@@ -90,10 +93,12 @@ def _generate_consumption_series(
     )
 
 
-def build_seeded_regional_world(*, seed: int = DEMO_SEED) -> RegionalWorldData:
-    """Construct reproducible synthetic healthcare supply network with zero hardcoded KPIs."""
+def build_seeded_regional_world(
+    *, seed: int = DEMO_SEED, reference_date: datetime.date | None = None
+) -> RegionalWorldData:
+    """Construct reproducible synthetic healthcare network relative to demo clock."""
     rng = random.Random(seed)
-    as_of = DEMO_AS_OF_DATE
+    as_of = reference_date if reference_date is not None else resolve_demo_reference_date()
 
     facilities = (
         RedistributionFacility(

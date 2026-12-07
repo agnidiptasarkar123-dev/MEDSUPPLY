@@ -24,6 +24,8 @@ coverage.xml
 
 # Local databases & artifacts
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
 
@@ -34,6 +36,7 @@ coverage.xml
 
 # Frontend / build outputs (strict repo hygiene)
 node_modules/
+coverage/
 playwright-report/
 test-results/
 .env

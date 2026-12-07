@@ -23,6 +23,7 @@ import type {
   InventoryBatchView,
   PaginatedInventoryBatches,
 } from "../types/api";
+import { DEFAULT_DISPLAY_TIMEZONE, formatDisplayDate } from "../utils/datetime";
 
 type SortField =
   | "facility_id"
@@ -121,9 +122,14 @@ export default function InventoryPage() {
           description="Batch-level stock positions across facilities, distinguishing usable available units, workflow reservations, near-expiry windows, and excluded expired lots."
           actions={
             data && (
-              <Chip tone="neutral">
-                As of {data.as_of_date} · Read-only authoritative ledger
-              </Chip>
+              <div className="flex-row" style={{ flexWrap: "wrap" }}>
+                <Chip tone="neutral">
+                  Snapshot Date:{" "}
+                  {formatDisplayDate(data.as_of_date, DEFAULT_DISPLAY_TIMEZONE)}{" "}
+                  · Authoritative ledger
+                </Chip>
+                <Chip tone="hypothetical">Simulated Data</Chip>
+              </div>
             )
           }
         />

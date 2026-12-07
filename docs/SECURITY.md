@@ -41,7 +41,7 @@ Core design principles:
     2. HMAC-SHA256 double-submit verification matching cookie `medsupply_csrf_token` (`non-HttpOnly`) with `X-CSRF-Token` header bound cryptographically to `session_binding = claims.jti`.
   - `/api/v1/auth/login` and `/api/v1/auth/logout` enforce `Origin` validation via `validate_origin`.
 - **Response Headers (`backend/app/main.py`)**:
-  - `X-Request-ID`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security` (when `hsts_enabled=True`), and `Cache-Control: no-store` on `/api/v1/auth/*`.
+  - `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Permissions-Policy: geolocation=(), microphone=(), camera=()`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security` (when `hsts_enabled=True`), and `Cache-Control: no-store` on `/api/v1/auth/*`. Unexpected server faults return generic sanitized `INTERNAL_SERVER_ERROR` JSON with `request_id` (zero traceback disclosure).
 - **Rate Limiting (`SlidingWindowRateLimiter`, `backend/app/core/security/rate_limiting.py`)**:
   - Sliding-window per-client/per-bucket throttling returning HTTP `429` with `Retry-After` on login attempts (`login_rate_limit=10`), write mutations (`write_rate_limit=30`), and audit verification (`audit_verify_rate_limit=10`). Forwarded headers (`X-Forwarded-For`) are ignored unless `trust_proxy_headers=True`.
 
@@ -54,6 +54,7 @@ Defined centrally in `backend/app/core/security/permissions.py`:
 | Role | Key Capabilities | Restrictions |
 | --- | --- | --- |
 | `VIEWER` | Read dashboards, alerts, workflows, explanations | Cannot create, approve, reject, dispatch, manage users, view audit logs, or reset simulator |
+| `DEMO_REVIEWER` | Ephemeral public demo role (`MEDSUPPLY_DEMO_MODE=true`); read-only operational views plus isolated Digital Twin `SIMULATIONS_RUN` dry runs | Time-bounded (`expires_at`, 30-min default), hashed via Argon2id, provisioned with `Cache-Control: no-store` under quota & IP rate limits; cannot approve/reject workflows, mutate settings, manage users, view audit logs, or reset baselines |
 | `PHARMACIST` | Facility-scoped read access; propose transfers (`TRANSFER_REQUEST_CREATE`) and confirm receipt (`TRANSFER_COMPLETE`) for assigned facility | Strictly confined to `assigned_facility_id`; cannot self-approve own requests (`SELF_APPROVAL_FORBIDDEN`); cannot approve procurement or transfers |
 | `SUPPLY_MANAGER` | Network-wide read access; approve/reject/dispatch transfers; approve/reject/mark ordered/received procurement | Cannot create/modify/deactivate users, view/verify global audit ledger, or reset simulator |
 | `ADMIN` | User lifecycle (`USERS_*`), global audit log view & verification (`AUDIT_READ`, `AUDIT_VERIFY`), simulator reset (`SIMULATOR_RESET`), read access | Self role modification forbidden (`SELF_ROLE_MODIFICATION_FORBIDDEN`); last active `ADMIN` cannot be demoted or deactivated (`LAST_ACTIVE_ADMIN_PROTECTED`) |

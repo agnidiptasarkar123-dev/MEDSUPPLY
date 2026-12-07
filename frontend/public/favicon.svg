@@ -1,5 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect x="4" y="4" width="56" height="56" rx="18" fill="#6B3FA0" />
-  <circle cx="24" cy="24" r="10" fill="#FF9F6B" opacity="0.9" />
-  <path d="M32 18v28M18 32h28" stroke="#FFFDFB" stroke-width="5" stroke-linecap="round" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <mask id="fav-cross">
+      <rect width="128" height="128" fill="#ffffff" />
+      <rect x="52" y="38" width="24" height="52" rx="4" fill="#000000" />
+      <rect x="38" y="52" width="52" height="24" rx="4" fill="#000000" />
+    </mask>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="34" fill="#F6EFE9" />
+  <g mask="url(#fav-cross)">
+    <path d="M64 16 C40 16 18 32 16 56 C15 69 22 80 34 84 C47 88 54 74 64 64 Z" fill="#FF9F6B" />
+    <path d="M16 56 C14 82 32 110 62 112 C69 112 72 96 66 80 C60 66 36 62 16 56 Z" fill="#F4A6B8" />
+    <path d="M64 16 C92 16 114 38 112 64 C111 76 102 82 88 78 C74 74 66 56 64 16 Z" fill="#C9A7EB" />
+    <path d="M62 112 C94 114 114 90 112 64 C96 58 76 62 66 76 C58 88 56 106 62 112 Z" fill="#6B3FA0" />
+  </g>
 </svg>

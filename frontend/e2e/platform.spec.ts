@@ -57,6 +57,9 @@ test.beforeAll(async () => {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     MEDSUPPLY_ENV: "test",
+    MEDSUPPLY_DEMO_MODE: "true",
+    MEDSUPPLY_DEMO_ACCESS_RATE_LIMIT: "60",
+    MEDSUPPLY_DEMO_MAX_ACTIVE_ACCOUNTS: "50",
     MEDSUPPLY_DATABASE_URL: `sqlite:///${dbPath}`,
     MEDSUPPLY_JWT_SECRET_KEY: JWT_KEY,
     MEDSUPPLY_CSRF_SECRET_KEY: CSRF_KEY,
@@ -123,9 +126,11 @@ async function assertNoAxeViolations(page: Page, contextName: string) {
 
 async function loginThroughUi(page: Page, username: string) {
   await page.goto("/");
-  await page.getByLabel(/Coordinator or Staff Username/i).fill(username);
+  const usernameField = page.getByLabel(/Work email or username/i);
+  await expect(usernameField).toBeVisible({ timeout: 15_000 });
+  await usernameField.fill(username);
   await page.getByLabel(/^Password$/i).fill(TEST_PASS);
-  await page.getByRole("button", { name: /Sign in to Workspace/i }).click();
+  await page.getByRole("button", { name: /^Continue$/i }).click();
   await expect(
     page.getByRole("heading", { name: /Regional Supply Overview/i }),
   ).toBeVisible();
@@ -151,11 +156,33 @@ test("critical coordinator journey + 12 routes WCAG 2.2 AA & Dawn/Dusk visual ch
     }
   });
 
-  // 1. Login Page Dawn accessibility & visual check
+  // 1. Login Page Split Glass accessibility & visual check + Mobile Login
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /MedSupply/i })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /Resilient availability/i }),
+  ).toBeVisible();
   await assertNoAxeViolations(page, "LoginPage");
-  await capture(page, "1440-login.png");
+  await capture(page, "01-login-desktop.png");
+
+  // Toggle password eye button
+  const pwInput = page.getByLabel(/^Password$/i);
+  await pwInput.fill("PreviewSecret123");
+  await page.getByRole("button", { name: /Show password/i }).click();
+  await expect(pwInput).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: /Hide password/i }).click();
+  await expect(pwInput).toHaveAttribute("type", "password");
+
+  // Expand ephemeral public demo access panel & confirm zero privileged leaks
+  await page.getByRole("button", { name: /View demo access/i }).click();
+  await expect(page.getByText(/demo_rev_/i)).toBeVisible();
+  await expect(page.getByText(/admin_demo/i)).toHaveCount(0);
+  await capture(page, "02-login-demo-panel.png");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertNoHorizontalOverflow(page, "Mobile Login");
+  await assertNoAxeViolations(page, "Mobile LoginPage");
+  await capture(page, "09-mobile-login.png");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // 2. Sign in as Supply Manager
   await loginThroughUi(page, "manager_demo");
@@ -164,9 +191,22 @@ test("critical coordinator journey + 12 routes WCAG 2.2 AA & Dawn/Dusk visual ch
     await page.evaluate(() => window.localStorage.getItem("token")),
   ).toBeNull();
 
-  // Check urgent FAC-A MED-X scenario on Overview bento + Evidence Drawer
-  await expect(page.getByText(/FAC-A/i).first()).toBeVisible();
-  await capture(page, "1440-dawn-overview.png");
+  // Check urgent FAC-A MED-X scenario on Overview + Range tabs + Simulation Playback
+  await expect(
+    page.getByRole("heading", { name: /Facility A/i }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "1Y" }).click();
+  await expect(
+    page.getByRole("group", { name: /Month navigation strip/i }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "1M" }).click();
+  await capture(page, "03-dashboard-ranges.png");
+
+  await page.getByRole("button", { name: /Play simulation/i }).click();
+  await expect(page.getByText(/SIMULATED LIVE/i)).toBeVisible();
+  await capture(page, "04-dashboard-sim-playing.png");
+  await page.getByRole("button", { name: /Pause simulation/i }).click();
+  await capture(page, "04b-dashboard-sim-paused.png");
 
   await page.getByRole("button", { name: /Inspect reasoning/i }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -226,6 +266,28 @@ test("critical coordinator journey + 12 routes WCAG 2.2 AA & Dawn/Dusk visual ch
   ).toBeVisible();
   await capture(page, "1440-reasoning.png");
 
+  // 5b. Network Intelligence severity filter, node selection, empty state & screenshots
+  await page.goto("/network");
+  await expect(page.getByText(/3 \/ 3/).first()).toBeVisible();
+  await capture(page, "05-network-all.png");
+
+  await page.getByRole("button", { name: /^FAC-B/i }).click();
+  await expect(page.getByText(/Filtered to node: FAC-B/i)).toBeVisible();
+  await capture(page, "06-network-selected-node.png");
+
+  await page.getByLabel(/Filter Finding Severity/i).selectOption("HIGH");
+  await expect(
+    page.getByRole("heading", { name: /Structural Bottleneck Findings/i }),
+  ).toBeVisible();
+  await capture(page, "07-network-severity-filtered.png");
+
+  await page.getByLabel(/Filter Finding Severity/i).selectOption("LOW");
+  await expect(
+    page.getByText(/No bottlenecks match active filters/i),
+  ).toBeVisible();
+  await capture(page, "08-network-empty-state.png");
+  await page.getByRole("button", { name: /Reset all filters/i }).click();
+
   // 6. Digital Twin compare + run check
   await page.goto("/simulation-lab");
   await page.getByRole("button", { name: /Compare Shock vs Mitigated/i }).click();
@@ -283,7 +345,7 @@ test("RBAC & facility boundaries enforced cleanly in UI across roles", async ({
     page.getByText(/Restricted action — Execute Digital Twin Scenarios/i),
   ).toBeVisible();
   await page.getByRole("button", { name: /Sign out/i }).click();
-  await expect(page.getByLabel(/Coordinator or Staff Username/i)).toBeVisible();
+  await expect(page.getByLabel(/Work email or username/i)).toBeVisible();
 
   // 2. Scoped Pharmacist sees only FAC-B forecasts
   await loginThroughUi(page, "pharm_fac_b");
@@ -291,7 +353,7 @@ test("RBAC & facility boundaries enforced cleanly in UI across roles", async ({
   await expect(page.getByText(/FAC-B/).first()).toBeVisible();
   await expect(page.getByText(/FAC-A/)).toHaveCount(0);
   await page.getByRole("button", { name: /Sign out/i }).click();
-  await expect(page.getByLabel(/Coordinator or Staff Username/i)).toBeVisible();
+  await expect(page.getByLabel(/Work email or username/i)).toBeVisible();
 
   // 3. Admin verifies audit hash chain and performs deliberate Settings confirmation reset
   await loginThroughUi(page, "admin_demo");
@@ -309,4 +371,181 @@ test("RBAC & facility boundaries enforced cleanly in UI across roles", async ({
   await expect(
     page.getByText(/restored to authoritative baseline seed|reset to authoritative baseline seed/i),
   ).toBeVisible();
+});
+
+test("keyboard-only accessibility flow across Login, Dashboard ranges, and Network nodes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: /Resilient availability/i }),
+  ).toBeVisible();
+
+  // Keyboard-only fill & Enter login without pointing device
+  const userField = page.getByLabel(/Work email or username/i);
+  await userField.focus();
+  await page.keyboard.type("manager_demo");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type(TEST_PASS);
+  await page.keyboard.press("Enter");
+
+  await expect(
+    page.getByRole("heading", { name: /Regional Supply Overview/i }),
+  ).toBeVisible();
+
+  // Keyboard Tab/Arrow navigation on TimeSeries tabs
+  const activeTab = page.getByRole("tab", { name: "1M" });
+  await activeTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "6M" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await capture(page, "10-keyboard-flow.png");
+});
+
+test("pure keyboard-only login, range navigation, and network filtering", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/");
+
+  // Navigate to username, fill via keyboard, tab to password, type password, submit via Enter
+  const userInput = page.getByLabel(/Work email or username/i);
+  await userInput.focus();
+  await page.keyboard.type("manager_demo");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type(TEST_PASS);
+  await page.keyboard.press("Enter");
+
+  await expect(
+    page.getByRole("heading", { name: /Regional Supply Overview/i }),
+  ).toBeVisible();
+
+  // Focus range tablist & switch via ArrowRight keyboard navigation
+  const activeRangeTab = page.getByRole("tab", { selected: true });
+  await activeRangeTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "6M", selected: true })).toBeVisible();
+  await capture(page, "10-keyboard-flow.png");
+});
+
+test("first-time remote evaluator switches across unified demo portals & tests admin registration workflow", async ({
+  browser,
+}) => {
+  // Fresh unauthenticated browser context simulating an external cloud judge
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+
+  try {
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { name: /Explore MedSupply Demo/i }),
+    ).toBeVisible();
+
+    // 1. Submit a public onboarding access request with zero privileges granted
+    await page.getByRole("button", { name: /Request an account/i }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(
+      page.getByText(/Your requested role is subject to administrator approval/i),
+    ).toBeVisible();
+    await page.getByLabel(/Full name/i).fill("Dr. Meera Kulkarni");
+    await page.getByLabel(/^Work email$/i).fill("meera.k@clinic.example");
+    await page.getByLabel(/Password \(min 12 chars\)/i).fill(TEST_PASS);
+    await page.getByLabel(/Job title/i).fill("Chief Pharmacist");
+    await page.getByLabel(/Organisation/i).fill("Metro Dispensary");
+    await page.getByLabel(/Requested role/i).selectOption("ADMIN");
+    await page
+      .getByRole("button", { name: /Submit Access Request/i })
+      .click();
+    await expect(page.getByText(/Access Request Recorded/i)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+
+    // 2. Generate Administrator/Auditor portal credentials, regenerate atomically, enter portal
+    const adminGenBtn = page.getByRole("button", {
+      name: /Generate demo credentials for Administrator \/ Auditor/i,
+    });
+    await adminGenBtn.click();
+    const adminArticle = page.getByRole("article", {
+      name: /Administrator \/ Auditor demo portal/i,
+    });
+    await expect(adminArticle.getByText(/demo_adm_/i)).toBeVisible();
+    const firstAdmUser = await adminArticle.locator("code").first().innerText();
+
+    await adminArticle
+      .getByRole("button", { name: /Regenerate credentials/i })
+      .click();
+    await expect(adminArticle.locator("code").first()).not.toHaveText(
+      firstAdmUser,
+    );
+
+    await adminArticle
+      .getByRole("button", { name: /Enter this portal/i })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: /Governance Approvals & Tamper-Evident Audit Trail/i,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/DEMO ADMIN SANDBOX/i)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /User Access Requests/i }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Authoritative Role-Permission Matrix/i }),
+    ).toBeVisible();
+    await assertNoAxeViolations(page, "Demo Admin Approvals & Queue");
+
+    // Approve first synthetic sandbox registration explicitly
+    await page
+      .getByRole("button", { name: /Review Request/i })
+      .first()
+      .click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page
+      .getByLabel(/Confirm applicant is verified and authorized/i)
+      .check();
+    await page
+      .getByLabel(/Auditable decision reason/i)
+      .fill("Verified applicant inside demo admin sandbox evaluation.");
+    await page
+      .getByRole("button", { name: /Confirm Approval & Activate/i })
+      .click();
+    await expect(page.getByRole("dialog")).toBeHidden();
+
+    // Log out of Demo Admin & enter Pharmacist Demo Portal (cleanly scoped to FAC-B)
+    await page.getByRole("button", { name: /Sign out/i }).click();
+    await page
+      .getByRole("button", {
+        name: /Generate demo credentials for Pharmacist/i,
+      })
+      .click();
+    const pharmArticle = page.getByRole("article", {
+      name: /Pharmacist demo portal/i,
+    });
+    await expect(pharmArticle.getByText(/demo_phm_/i)).toBeVisible();
+    await pharmArticle
+      .getByRole("button", { name: /Enter this portal/i })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: /Inventory & Batch Ledger/i }),
+    ).toBeVisible();
+    await expect(page.getByText(/FAC-B/i).first()).toBeVisible();
+
+    // Log out and check real ADMIN sees Dr. Meera Kulkarni in production queue
+    await page.getByRole("button", { name: /Sign out/i }).click();
+
+    // Wait until the async backend logout completes and LoginPage is rendered.
+    await expect(
+      page.getByRole("heading", { name: /Explore MedSupply Demo/i }),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await loginThroughUi(page, "admin_demo");
+    await page.goto("/approvals-audit");
+    await expect(page.getByText("Dr. Meera Kulkarni")).toBeVisible();
+  } finally {
+    await ctx.close();
+  }
 });

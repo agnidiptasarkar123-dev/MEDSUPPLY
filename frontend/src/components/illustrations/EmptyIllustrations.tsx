@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { MedSupplyMark } from "../brand/MedSupplyBrand";
 
 export function EmptyIllustration({
   variant = "calm",
@@ -112,22 +113,5 @@ export function KpiOrganicBlob({ tone }: { tone: 1 | 2 | 3 | 4 }) {
 }
 
 export function BrandEmblem(): ReactNode {
-  return (
-    <svg
-      width="34"
-      height="34"
-      viewBox="0 0 64 64"
-      aria-hidden="true"
-      style={{ flexShrink: 0 }}
-    >
-      <rect x="4" y="4" width="56" height="56" rx="18" fill="var(--accent)" />
-      <circle cx="23" cy="23" r="9" fill="var(--accent-warm)" />
-      <path
-        d="M32 18v28M18 32h28"
-        stroke="var(--accent-contrast)"
-        strokeWidth="5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+  return <MedSupplyMark size={38} />;
 }

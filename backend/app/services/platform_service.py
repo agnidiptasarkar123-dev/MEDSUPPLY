@@ -10,7 +10,10 @@ from app.core.security.permissions import (
     FacilityAccessError,
     UserRole,
     enforce_facility_access,
+    is_pharmacist_role,
+    is_viewer_role,
 )
+from app.core.time_utils import DEFAULT_DISPLAY_TIMEZONE, current_utc_timestamp
 from app.db.migrations.runner import begin_immediate
 from app.engine.decision_intelligence import (
     DecisionExplanation,
@@ -123,6 +126,8 @@ from app.schemas.audit import AuditAction
 from app.schemas.platform import (
     CompareScenariosRequest,
     DashboardSummaryResponse,
+    DashboardTimeSeriesPoint,
+    DashboardTimeSeriesResponse,
     ExpiryOverviewResponse,
     FacilityMedicineStatusRow,
     GeneratedReportDetailResponse,
@@ -130,6 +135,7 @@ from app.schemas.platform import (
     GraphEdgeView,
     GraphNodeView,
     InventoryBatchView,
+    MonthlyNavBucket,
     NetworkOverviewResponse,
     PaginatedForecastsResponse,
     PaginatedInventoryBatchesResponse,
@@ -174,6 +180,7 @@ class ComputedNetworkBundle:
 
     cache_key: str
     state_version: int
+    snapshot_updated_at: datetime.datetime
     world: RegionalWorldData
     settings: PlatformSettingsConfig
     forecasts: tuple[ForecastResponse, ...]
@@ -216,8 +223,8 @@ def _enforce_actor_facilities(actor: User, target_facility_ids: tuple[str, ...])
 
 def _allowed_facility_ids_for_actor(actor: User, world: RegionalWorldData) -> set[str]:
     role_enum = UserRole(actor.role)
-    if role_enum in (UserRole.PHARMACIST,) or (
-        role_enum == UserRole.VIEWER and actor.assigned_facility_id is not None
+    if is_pharmacist_role(role_enum) or (
+        is_viewer_role(role_enum) and actor.assigned_facility_id is not None
     ):
         return {actor.assigned_facility_id} if actor.assigned_facility_id else set()
     return {f.facility_id for f in world.facilities}
@@ -520,6 +527,7 @@ def load_computed_bundle(session: Session) -> ComputedNetworkBundle:
     bundle = ComputedNetworkBundle(
         cache_key=cache_key,
         state_version=state.version,
+        snapshot_updated_at=state.updated_at,
         world=world,
         settings=settings,
         forecasts=tuple(forecasts),
@@ -542,7 +550,9 @@ def load_computed_bundle(session: Session) -> ComputedNetworkBundle:
     return bundle
 
 
-def get_dashboard_summary(session: Session, *, actor: User) -> DashboardSummaryResponse:
+def get_dashboard_summary(
+    session: Session, *, actor: User, display_timezone: str = DEFAULT_DISPLAY_TIMEZONE
+) -> DashboardSummaryResponse:
     """Compute regional command center summary scoped by actor role and facility."""
     bundle = load_computed_bundle(session)
     allowed_facs = _allowed_facility_ids_for_actor(actor, bundle.world)
@@ -609,6 +619,10 @@ def get_dashboard_summary(session: Session, *, actor: User) -> DashboardSummaryR
     )
     return DashboardSummaryResponse(
         as_of_date=bundle.world.as_of_date,
+        server_time_utc=current_utc_timestamp(),
+        snapshot_generated_at_utc=bundle.snapshot_updated_at,
+        display_timezone=display_timezone,
+        is_simulated_data=True,
         simulator_seed=bundle.world.seed,
         facilities_count=len(allowed_facs),
         medicines_count=len(bundle.world.medicines),
@@ -1264,6 +1278,8 @@ def get_network_overview(
         if (not f.affected_facility_ids or any(fid in allowed for fid in f.affected_facility_ids))
         and (severity is None or f.severity == severity)
     )
+    aff_facs = tuple(sorted({fid for f in findings for fid in f.affected_facility_ids}))
+    aff_meds = tuple(sorted({mid for f in findings for mid in f.affected_medicine_ids}))
     scoped_report = rep.model_copy(
         update={
             "findings": findings,
@@ -1271,6 +1287,12 @@ def get_network_overview(
             "high_findings": sum(1 for f in findings if f.severity == FindingSeverity.HIGH),
             "medium_findings": sum(1 for f in findings if f.severity == FindingSeverity.MEDIUM),
             "low_findings": sum(1 for f in findings if f.severity == FindingSeverity.LOW),
+            "structural_only_findings": sum(
+                1 for f in findings if f.severity == FindingSeverity.STRUCTURAL_ONLY
+            ),
+            "unknown_findings": sum(1 for f in findings if f.severity == FindingSeverity.UNKNOWN),
+            "affected_facilities": aff_facs,
+            "affected_medicines": aff_meds,
         }
     )
 
@@ -1605,4 +1627,254 @@ def update_platform_settings(
         seed=state.seed,
         as_of_date=state.as_of_date,
         updated_at=state.updated_at,
+    )
+
+
+def get_dashboard_timeseries(
+    session: Session,
+    *,
+    actor: User,
+    facility_id: str | None = None,
+    medicine_id: str | None = None,
+    range_key: str = "1M",
+    start_date: datetime.date | None = None,
+    end_date: datetime.date | None = None,
+    display_timezone: str = DEFAULT_DISPLAY_TIMEZONE,
+) -> DashboardTimeSeriesResponse:
+    """Aggregate observed historical demand, receipts, inventory levels, and forward forecasts."""
+    bundle = load_computed_bundle(session)
+    allowed_facs = _allowed_facility_ids_for_actor(actor, bundle.world)
+    fac_map = {f.facility_id: f for f in bundle.world.facilities}
+    med_map = {m.medicine_id: m for m in bundle.world.medicines}
+
+    # Resolve target facility–medicine pair (default to top urgent authorized pair)
+    scoped_forecasts = [fc for fc in bundle.forecasts if fc.facility_id in allowed_facs]
+    if facility_id is not None:
+        _enforce_actor_facilities(actor, (facility_id,))
+        scoped_forecasts = [fc for fc in scoped_forecasts if fc.facility_id == facility_id]
+    if medicine_id is not None:
+        scoped_forecasts = [fc for fc in scoped_forecasts if fc.medicine_id == medicine_id]
+
+    if not scoped_forecasts:
+        raise ResourceNotFoundError(
+            code="FORECAST_NOT_FOUND",
+            message="No authorized facility-medicine forecast pair found for timeseries.",
+        )
+
+    risk_priority = {
+        RiskTier.CRITICAL: 0,
+        RiskTier.HIGH: 1,
+        RiskTier.MEDIUM: 2,
+        RiskTier.LOW: 3,
+        RiskTier.UNKNOWN: 4,
+    }
+    target_fc = min(
+        scoped_forecasts,
+        key=lambda fc: (risk_priority[fc.risk_tier], fc.facility_id, fc.medicine_id),
+    )
+    target_fac = target_fc.facility_id
+    target_med = target_fc.medicine_id
+    as_of = bundle.world.as_of_date
+
+    # Extract actual stored daily consumption & delivery receipts for this pair
+    hist_series = next(
+        (
+            h.records
+            for h in bundle.world.consumption_histories
+            if h.facility_id == target_fac and h.medicine_id == target_med
+        ),
+        (),
+    )
+    demand_by_date: dict[datetime.date, float] = {r.date: float(r.units_used) for r in hist_series}
+    receipts_by_date: dict[datetime.date, float] = {}
+    for deliv in bundle.world.supplier_deliveries:
+        if deliv.facility_id == target_fac and deliv.medicine_id == target_med:
+            receipts_by_date[deliv.actual_date] = receipts_by_date.get(
+                deliv.actual_date, 0.0
+            ) + float(deliv.quantity_delivered)
+
+    # Compute exact earliest history date (up to 365d back)
+    earliest_hist = min(demand_by_date.keys(), default=as_of - datetime.timedelta(days=364))
+    horizon_days = 7 if range_key == "7D" else 14
+
+    if range_key == "7D":
+        win_start = as_of - datetime.timedelta(days=6)
+        win_end = as_of + datetime.timedelta(days=horizon_days)
+    elif range_key == "1M":
+        win_start = as_of - datetime.timedelta(days=29)
+        win_end = as_of + datetime.timedelta(days=horizon_days)
+    elif range_key == "6M":
+        win_start = as_of - datetime.timedelta(days=182)
+        win_end = as_of
+    elif range_key == "1Y":
+        win_start = as_of - datetime.timedelta(days=364)
+        win_end = as_of
+    else:
+        win_start = start_date if start_date is not None else as_of - datetime.timedelta(days=29)
+        win_end = end_date if end_date is not None else as_of + datetime.timedelta(days=14)
+        if win_end < win_start:
+            raise WorkflowValidationError(
+                code="INVALID_DATE_RANGE",
+                message="end_date cannot precede start_date.",
+            )
+
+    # Reconstruct continuous conserved daily stock S(t) anchored at usable_stock on as_of_date
+    # Walking backwards: S(d-1) = max(0.0, S(d) + demand(d) - receipts(d))
+    walk_start = min(win_start, earliest_hist)
+    stock_by_date: dict[datetime.date, float] = {as_of: float(target_fc.usable_stock)}
+    cursor_d = as_of
+    while cursor_d > walk_start:
+        cur_s = stock_by_date[cursor_d]
+        prev_d = cursor_d - datetime.timedelta(days=1)
+        prev_s = max(
+            0.0, cur_s + demand_by_date.get(cursor_d, 0.0) - receipts_by_date.get(cursor_d, 0.0)
+        )
+        stock_by_date[prev_d] = round(prev_s, 2)
+        cursor_d = prev_d
+
+    # Forward daily projections anchored cleanly to target_fc.daily_forecasts
+    fc_by_date = {pt.forecast_date: pt for pt in target_fc.daily_forecasts}
+    max_fc_date = max(fc_by_date.keys(), default=as_of)
+    cur_fwd_stock = float(target_fc.usable_stock)
+    fwd_cursor = as_of + datetime.timedelta(days=1)
+    while fwd_cursor <= max(win_end, max_fc_date):
+        fpt = fc_by_date.get(fwd_cursor)
+        pred_u = float(fpt.predicted_units) if fpt and fpt.predicted_units is not None else 0.0
+        cur_fwd_stock = max(0.0, cur_fwd_stock - pred_u)
+        stock_by_date[fwd_cursor] = round(cur_fwd_stock, 2)
+        fwd_cursor += datetime.timedelta(days=1)
+
+    # Build monthly navigation summary strip across available 12-month history
+    monthly_acc: dict[str, list[datetime.date]] = {}
+    day_it = earliest_hist
+    while day_it <= as_of:
+        m_key = day_it.strftime("%Y-%m")
+        monthly_acc.setdefault(m_key, []).append(day_it)
+        day_it += datetime.timedelta(days=1)
+
+    monthly_strip: list[MonthlyNavBucket] = []
+    for m_key in sorted(monthly_acc.keys()):
+        days_in_m = monthly_acc[m_key]
+        m_demand = sum(demand_by_date.get(d, 0.0) for d in days_in_m)
+        closing_inv = stock_by_date.get(days_in_m[-1], 0.0)
+        monthly_strip.append(
+            MonthlyNavBucket(
+                month_key=m_key,
+                label=days_in_m[0].strftime("%b %Y"),
+                total_demand_units=round(m_demand, 2),
+                closing_inventory_units=round(closing_inv, 2),
+                days_count=len(days_in_m),
+            )
+        )
+
+    span_days = (win_end - win_start).days + 1
+    use_monthly = range_key in ("6M", "1Y") or (range_key == "CUSTOM" and span_days > 75)
+    granularity = "MONTHLY" if use_monthly else "DAILY"
+    points: list[DashboardTimeSeriesPoint] = []
+
+    if use_monthly:
+        buckets: dict[str, list[datetime.date]] = {}
+        d_cur = win_start
+        while d_cur <= win_end:
+            mk = d_cur.strftime("%Y-%m")
+            buckets.setdefault(mk, []).append(d_cur)
+            d_cur += datetime.timedelta(days=1)
+        for mk in sorted(buckets.keys()):
+            b_days = buckets[mk]
+            b_dem = sum(
+                (
+                    demand_by_date.get(d, 0.0)
+                    if d <= as_of
+                    else float(fc_by_date[d].predicted_units or 0.0)
+                    if d in fc_by_date
+                    else 0.0
+                )
+                for d in b_days
+            )
+            b_rec = sum(receipts_by_date.get(d, 0.0) for d in b_days)
+            closing_s = stock_by_date.get(b_days[-1], 0.0)
+            series_k = "FORECAST" if b_days[0] > as_of else "OBSERVED"
+            points.append(
+                DashboardTimeSeriesPoint(
+                    bucket_key=mk,
+                    label=b_days[0].strftime("%b %y"),
+                    start_date=b_days[0],
+                    end_date=b_days[-1],
+                    demand_units=round(b_dem, 2),
+                    inventory_level_units=round(closing_s, 2),
+                    lower_demand_bound=None,
+                    upper_demand_bound=None,
+                    series_kind=series_k,
+                    receipts_units=round(b_rec, 2),
+                )
+            )
+    else:
+        d_cur = win_start
+        while d_cur <= win_end:
+            if d_cur <= as_of:
+                dem_v = demand_by_date.get(d_cur, 0.0)
+                lo_v = None
+                hi_v = None
+                sk = "OBSERVED"
+            else:
+                fpt = fc_by_date.get(d_cur)
+                dem_v = (
+                    float(fpt.predicted_units) if fpt and fpt.predicted_units is not None else 0.0
+                )
+                lo_v = (
+                    float(fpt.lower_prediction_bound)
+                    if fpt and fpt.lower_prediction_bound is not None
+                    else None
+                )
+                hi_v = (
+                    float(fpt.upper_prediction_bound)
+                    if fpt and fpt.upper_prediction_bound is not None
+                    else None
+                )
+                sk = "FORECAST"
+            points.append(
+                DashboardTimeSeriesPoint(
+                    bucket_key=d_cur.isoformat(),
+                    label=d_cur.strftime("%d %b"),
+                    start_date=d_cur,
+                    end_date=d_cur,
+                    demand_units=round(dem_v, 2),
+                    inventory_level_units=round(stock_by_date.get(d_cur, 0.0), 2),
+                    lower_demand_bound=round(lo_v, 2) if lo_v is not None else None,
+                    upper_demand_bound=round(hi_v, 2) if hi_v is not None else None,
+                    series_kind=sk,
+                    receipts_units=round(receipts_by_date.get(d_cur, 0.0), 2),
+                )
+            )
+            d_cur += datetime.timedelta(days=1)
+
+    total_dem = round(sum(p.demand_units for p in points), 2)
+    total_rec = round(sum(p.receipts_units for p in points), 2)
+    start_s = stock_by_date.get(
+        win_start - datetime.timedelta(days=1), stock_by_date.get(win_start, 0.0)
+    )
+    end_s = points[-1].inventory_level_units if points else float(target_fc.usable_stock)
+
+    return DashboardTimeSeriesResponse(
+        facility_id=target_fac,
+        facility_name=fac_map[target_fac].facility_name,
+        medicine_id=target_med,
+        medicine_name=med_map[target_med].medicine_name,
+        unit=target_fc.unit,
+        range_key=range_key,
+        granularity=granularity,
+        as_of_date=as_of,
+        range_start_date=win_start,
+        range_end_date=win_end,
+        server_time_utc=current_utc_timestamp(),
+        snapshot_generated_at_utc=bundle.snapshot_updated_at,
+        display_timezone=display_timezone,
+        is_simulated_data=True,
+        current_usable_stock=target_fc.usable_stock,
+        predicted_stockout_date=target_fc.predicted_stockout_date,
+        total_demand_units=total_dem,
+        total_receipts_units=total_rec,
+        net_stock_change_units=round(end_s - start_s, 2),
+        points=tuple(points),
+        monthly_strip=tuple(monthly_strip),
     )

@@ -1,6 +1,6 @@
 import math
 
-from app.core.security.permissions import Permission, UserRole, has_permission
+from app.core.security.permissions import Permission, UserRole, has_permission, is_manager_role
 from app.engine.reporting.domain import (
     AuthorisedReportScope,
     PaginationMeta,
@@ -34,7 +34,7 @@ def resolve_authorised_scope(
         role=parsed_role,
         is_active=is_active,
         assigned_facility_id=assigned_facility_id,
-        allow_actor_role_details=can_read_audit or parsed_role == UserRole.SUPPLY_MANAGER,
+        allow_actor_role_details=can_read_audit or is_manager_role(parsed_role),
         allow_audit_details=can_read_audit,
     )
 

@@ -77,6 +77,8 @@ def create_app(
         response = await call_next(request)
         response.headers["X-Request-ID"] = req_id
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
         response.headers["Content-Security-Policy"] = (
             "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         )
@@ -132,7 +134,10 @@ def create_app(
         body = ApiErrorResponse(
             error=ApiErrorDetail(
                 code="INTERNAL_SERVER_ERROR",
-                message="An unexpected internal error occurred.",
+                message=(
+                    "An internal error prevented processing this request. "
+                    "Retry or contact your administrator with the correlation ID."
+                ),
             ),
             request_id=req_id,
         )

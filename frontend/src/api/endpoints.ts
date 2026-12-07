@@ -4,7 +4,10 @@ import type {
   AuditVerificationResult,
   AuthenticatedUser,
   DashboardSummaryData,
+  DashboardTimeSeriesData,
   DecisionExplanation,
+  DemoAccessCredentialsData,
+  DemoConfigData,
   ExpiryOverviewData,
   ExplanationDepth,
   ExplanationType,
@@ -13,14 +16,19 @@ import type {
   HealthData,
   NetworkOverviewData,
   PaginatedInventoryBatches,
+  PermissionMatrixResponse,
   PlatformSettingsConfig,
   PlatformSettingsView,
   ProcurementOverviewData,
   RedistributionOverviewData,
+  RegistrationPublicView,
+  RegistrationSubmissionReceipt,
   ReportSummaryListItem,
+  RevokeSessionsResponse,
   SimulationBaselineData,
   SimulationResult,
   SimulationRunSummaryItem,
+  TimeSeriesRangeKey,
   UserPublicView,
   UserRole,
   WorkflowRecordView,
@@ -37,15 +45,28 @@ export const api = {
       apiRequest<AuthenticatedUser>("/api/v1/auth/me", {
         skipUnauthorizedBroadcast: true,
       }),
-    login: (username: string, password: string) =>
-      apiRequest<{ user: AuthenticatedUser; csrf_token: string }>(
-        "/api/v1/auth/login",
-        {
-          method: "POST",
-          body: { username, password },
-          skipUnauthorizedBroadcast: true,
-        },
-      ),
+    login: (username: string, password: string, rememberMe = false) =>
+      apiRequest<AuthenticatedUser>("/api/v1/auth/login", {
+        method: "POST",
+        body: { username, password, remember_me: rememberMe },
+        skipUnauthorizedBroadcast: true,
+      }),
+    demoConfig: (signal?: AbortSignal) =>
+      apiRequest<DemoConfigData>("/api/v1/auth/demo-config", {
+        skipUnauthorizedBroadcast: true,
+        signal,
+      }),
+    requestDemoAccess: (role?: UserRole, regenerationToken?: string | null) =>
+      apiRequest<DemoAccessCredentialsData>("/api/v1/auth/demo-access", {
+        method: "POST",
+        body: role
+          ? {
+              role,
+              regeneration_token: regenerationToken ?? null,
+            }
+          : undefined,
+        skipUnauthorizedBroadcast: true,
+      }),
     logout: () =>
       apiRequest<{ logged_out: boolean }>("/api/v1/auth/logout", {
         method: "POST",
@@ -65,6 +86,28 @@ export const api = {
     apiRequest<DashboardSummaryData>("/api/v1/dashboard/summary", {
       signal,
     }),
+
+  dashboardTimeseries: (
+    params: {
+      facility_id?: string;
+      medicine_id?: string;
+      range?: TimeSeriesRangeKey;
+      start_date?: string;
+      end_date?: string;
+    },
+    signal?: AbortSignal,
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.facility_id) qs.set("facility_id", params.facility_id);
+    if (params.medicine_id) qs.set("medicine_id", params.medicine_id);
+    qs.set("range", params.range ?? "1M");
+    if (params.start_date) qs.set("start_date", params.start_date);
+    if (params.end_date) qs.set("end_date", params.end_date);
+    return apiRequest<DashboardTimeSeriesData>(
+      `/api/v1/dashboard/timeseries?${qs.toString()}`,
+      { signal },
+    );
+  },
 
   inventory: (
     params: {
@@ -386,10 +429,133 @@ export const api = {
         body: payload,
         idempotencyKey: generateIdempotencyKey("usr-new"),
       }),
-    toggleActive: (userId: string, isActive: boolean, version: number) =>
+    toggleActive: (userId: string, _isActive: boolean, version: number) =>
+      apiRequest<UserPublicView>(
+        `/api/v1/users/${userId}/deactivate?expected_version=${version}`,
+        {
+          method: "POST",
+        },
+      ),
+    updateRoleScope: (
+      userId: string,
+      payload: {
+        role?: UserRole;
+        assigned_facility_id?: string | null;
+        clear_facility_assignment?: boolean;
+        expected_version: number;
+      },
+    ) =>
       apiRequest<UserPublicView>(`/api/v1/users/${userId}`, {
         method: "PATCH",
-        body: { is_active: isActive, expected_version: version },
+        body: payload,
       }),
+    revokeSessions: (userId: string, reason?: string) =>
+      apiRequest<RevokeSessionsResponse>(
+        `/api/v1/users/${userId}/revoke-sessions`,
+        {
+          method: "POST",
+          body: reason ? { reason } : {},
+          idempotencyKey: generateIdempotencyKey("usr-rev"),
+        },
+      ),
+  },
+
+  permissions: {
+    matrix: (signal?: AbortSignal) =>
+      apiRequest<PermissionMatrixResponse>("/api/v1/permissions/matrix", {
+        signal,
+      }),
+  },
+
+  registrations: {
+    submit: (payload: {
+      full_name: string;
+      work_email: string;
+      password: string;
+      job_title: string;
+      organization: string;
+      requested_role: UserRole;
+      requested_facility_id: string | null;
+      explanation: string | null;
+      submit_as_draft?: boolean;
+      require_email_verification?: boolean;
+    }) =>
+      apiRequest<RegistrationSubmissionReceipt>("/api/v1/registrations", {
+        method: "POST",
+        body: payload,
+        skipUnauthorizedBroadcast: true,
+      }),
+    applicantAction: (
+      registrationId: string,
+      payload: {
+        lookup_secret: string;
+        action:
+          "STATUS" | "SUBMIT" | "VERIFY_EMAIL" | "RESPOND_INFO" | "CANCEL";
+        verification_code?: string | null;
+        followup_note?: string | null;
+      },
+    ) =>
+      apiRequest<RegistrationPublicView>(
+        `/api/v1/registrations/${registrationId}/applicant-action`,
+        {
+          method: "POST",
+          body: payload,
+          skipUnauthorizedBroadcast: true,
+        },
+      ),
+    list: (
+      params: { status?: string; page?: number; page_size?: number } = {},
+      signal?: AbortSignal,
+    ) => {
+      const qs = new URLSearchParams();
+      if (params.status) qs.set("status", params.status);
+      qs.set("page", String(params.page ?? 1));
+      qs.set("page_size", String(params.page_size ?? 50));
+      return apiRequest<{
+        items: RegistrationPublicView[];
+        total: number;
+      }>(`/api/v1/registrations?${qs.toString()}`, { signal });
+    },
+    approve: (
+      registrationId: string,
+      payload: {
+        confirm_authorized: boolean;
+        assigned_role: UserRole;
+        assigned_facility_id: string | null;
+        reason: string;
+        expected_version: number;
+      },
+    ) =>
+      apiRequest<RegistrationPublicView>(
+        `/api/v1/registrations/${registrationId}/approve`,
+        {
+          method: "POST",
+          body: payload,
+          idempotencyKey: generateIdempotencyKey("reg-app"),
+        },
+      ),
+    reject: (
+      registrationId: string,
+      payload: { reason: string; expected_version: number },
+    ) =>
+      apiRequest<RegistrationPublicView>(
+        `/api/v1/registrations/${registrationId}/reject`,
+        {
+          method: "POST",
+          body: payload,
+          idempotencyKey: generateIdempotencyKey("reg-rej"),
+        },
+      ),
+    requestInfo: (
+      registrationId: string,
+      payload: { prompt: string; expected_version: number },
+    ) =>
+      apiRequest<RegistrationPublicView>(
+        `/api/v1/registrations/${registrationId}/request-info`,
+        {
+          method: "POST",
+          body: payload,
+        },
+      ),
   },
 };

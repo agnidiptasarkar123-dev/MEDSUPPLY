@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Body, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
@@ -15,11 +15,16 @@ from app.api.deps import (
     require_csrf,
 )
 from app.core.security.csrf import CSRFValidationError
+from app.core.security.permissions import UserRole
 from app.db.base import utc_now
 from app.schemas.auth import (
     AuthenticatedUserView,
     ChangePasswordRequest,
     CSRFTokenResponse,
+    DemoAccessCredentialsResponse,
+    DemoAccessRequest,
+    DemoConfigResponse,
+    DemoPortalInfo,
     LoginRequest,
     LogoutResponse,
 )
@@ -28,6 +33,7 @@ from app.services.auth_service import (
     authenticate_user,
     change_user_password,
     logout_user_session,
+    provision_demo_portal_account,
 )
 from app.services.exceptions import ForbiddenError
 
@@ -58,6 +64,11 @@ def login(
     except CSRFValidationError as exc:
         raise ForbiddenError(code="INVALID_ORIGIN", message=str(exc)) from exc
 
+    ttl_mins = (
+        min(240, container.settings.access_token_ttl_minutes * 8)
+        if payload.remember_me
+        else container.settings.access_token_ttl_minutes
+    )
     user, ses, access_jwt = authenticate_user(
         db,
         username=payload.username,
@@ -65,10 +76,10 @@ def login(
         password_service=container.password_service,
         jwt_service=container.jwt_service,
         request_id=get_request_id(request),
-        ttl_minutes=container.settings.access_token_ttl_minutes,
+        ttl_minutes=ttl_mins,
     )
     csrf_tok = container.csrf_service.issue_token(ses.token_jti)
-    max_age = container.settings.access_token_ttl_minutes * 60
+    max_age = max(60, int((ses.expires_at - ses.created_at).total_seconds()))
     response.set_cookie(
         key=container.settings.cookie_name,
         value=access_jwt,
@@ -89,6 +100,130 @@ def login(
     )
     return ApiSuccessResponse(
         data=AuthenticatedUserView.model_validate(user),
+        request_id=get_request_id(request),
+    )
+
+
+_DEMO_PORTAL_CATALOG: tuple[DemoPortalInfo, ...] = (
+    DemoPortalInfo(
+        role=UserRole.DEMO_ADMIN,
+        title="Administrator / Auditor",
+        job_title="Regional System Administrator — Demo",
+        description=(
+            "Manage users, inspect audit records, review access requests "
+            "and explore governance controls."
+        ),
+        landing_route="/approvals-audit",
+    ),
+    DemoPortalInfo(
+        role=UserRole.DEMO_SUPPLY_MANAGER,
+        title="Supply Manager",
+        job_title="Regional Healthcare Supply Coordinator",
+        description=(
+            "Monitor network stock, review shortages, redistribute resources "
+            "and inspect procurement recommendations."
+        ),
+        landing_route="/",
+    ),
+    DemoPortalInfo(
+        role=UserRole.DEMO_PHARMACIST,
+        title="Pharmacist",
+        job_title="Facility Pharmacist",
+        description=(
+            "Explore facility inventory, medicine batches, expiry monitoring "
+            "and FEFO workflows."
+        ),
+        landing_route="/inventory",
+    ),
+    DemoPortalInfo(
+        role=UserRole.DEMO_VIEWER,
+        title="Viewer / Evaluator",
+        job_title="Healthcare Network Observer",
+        description=(
+            "Explore dashboards, forecasts, network intelligence and reports in read-only mode."
+        ),
+        landing_route="/",
+    ),
+)
+
+
+@router.get("/demo-config", response_model=ApiSuccessResponse[DemoConfigResponse])
+def read_demo_config(
+    request: Request,
+    response: Response,
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> ApiSuccessResponse[DemoConfigResponse]:
+    """Report server-enforced public demo availability without leaking privileged accounts."""
+    response.headers["Cache-Control"] = "no-store"
+    return ApiSuccessResponse(
+        data=DemoConfigResponse(
+            demo_mode=container.settings.demo_mode,
+            environment_badge="Synthetic Demo Sandbox",
+            ttl_minutes=container.settings.demo_credential_ttl_minutes,
+            role_label=UserRole.DEMO_VIEWER.value,
+            portals=_DEMO_PORTAL_CATALOG if container.settings.demo_mode else (),
+        ),
+        request_id=get_request_id(request),
+    )
+
+
+@router.post("/demo-access", response_model=ApiSuccessResponse[DemoAccessCredentialsResponse])
+def request_public_demo_access(
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    container: Annotated[AppContainer, Depends(get_container)],
+    payload: Annotated[DemoAccessRequest | None, Body()] = None,
+) -> ApiSuccessResponse[DemoAccessCredentialsResponse]:
+    """Issue or regenerate rate-limited, short-lived, sandbox-isolated role demo credentials."""
+    response.headers["Cache-Control"] = "no-store"
+    if not container.settings.demo_mode:
+        raise ForbiddenError(
+            code="DEMO_MODE_DISABLED",
+            message="Public demonstration access is disabled on this environment.",
+        )
+    try:
+        container.csrf_service.validate_origin(
+            origin=request.headers.get("Origin"),
+            referer=request.headers.get("Referer"),
+        )
+    except CSRFValidationError as exc:
+        raise ForbiddenError(code="INVALID_ORIGIN", message=str(exc)) from exc
+
+    rate_key = get_client_rate_key(request, container, suffix="public-demo")
+    container.rate_limiter.check_and_record(
+        bucket="auth.demo_access",
+        key=rate_key,
+        limit=container.settings.demo_access_rate_limit,
+        window_seconds=container.settings.rate_limit_window_seconds,
+    )
+    req_role = payload.role if payload is not None else UserRole.DEMO_REVIEWER
+    regen_tok = payload.regeneration_token if payload is not None else None
+    user, raw_password, landing_route, next_regen_tok = provision_demo_portal_account(
+        db,
+        role=req_role,
+        password_service=container.password_service,
+        ttl_minutes=container.settings.demo_credential_ttl_minutes,
+        max_active_accounts=container.settings.demo_max_active_accounts,
+        request_id=get_request_id(request),
+        regen_secret=container.settings.csrf_secret_key,
+        regeneration_token=regen_tok,
+    )
+    return ApiSuccessResponse(
+        data=DemoAccessCredentialsResponse(
+            display_name=user.display_name or "MedSupply Demo Reviewer",
+            job_title=user.job_title or "Regional Supply Coordinator — Demo Reviewer",
+            username=user.username,
+            password=raw_password,
+            role=UserRole(user.role),
+            assigned_facility_id=user.assigned_facility_id,
+            sandbox_id=user.sandbox_id,
+            landing_route=landing_route,
+            environment_badge="Synthetic Demo Sandbox",
+            expires_at=user.expires_at or utc_now(),
+            ttl_seconds=container.settings.demo_credential_ttl_minutes * 60,
+            regeneration_token=next_regen_tok,
+        ),
         request_id=get_request_id(request),
     )
 

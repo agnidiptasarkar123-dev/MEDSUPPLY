@@ -31,8 +31,10 @@ Error responses omit stack traces and secrets:
 
 ## Endpoint Catalog
 - `GET /api/v1/health` — Public database readiness, regional seed status, and honest PDF library capability (`PdfCapabilityStatus`).
-- `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `GET /api/v1/auth/csrf`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/change-password`.
-- `GET /api/v1/dashboard/summary` — Cross-module executive summary across Modules 01–08.
+- `POST /api/v1/auth/login` (`remember_me`), `GET /api/v1/auth/me`, `GET /api/v1/auth/csrf`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/change-password`.
+- `GET /api/v1/auth/demo-config`, `POST /api/v1/auth/demo-access` — Public demo availability status and ephemeral 30-minute `DEMO_REVIEWER` provisioning (`Cache-Control: no-store`, quota & rate-limited when `MEDSUPPLY_DEMO_MODE=true`; `403` when disabled).
+- `GET /api/v1/dashboard/summary` — Cross-module executive summary across Modules 01–08 with UTC timestamps (`server_time_utc`, `snapshot_generated_at_utc`) and `display_timezone` (`Asia/Kolkata`).
+- `GET /api/v1/dashboard/timeseries` — Conserved daily (`7D`, `1M`, `CUSTOM`) or monthly aggregated (`6M`, `1Y`) historical demand, stock trajectory, receipts, and Module 01 forecast confidence bounds plus `monthly_strip`.
 - `GET /api/v1/inventory`, `GET /api/v1/inventory/batches` — Paginated batch-level FEFO & reservation breakdown.
 - `GET /api/v1/forecasts`, `GET /api/v1/forecasts/{facility_id}/{medicine_id}` — Module 01 SES + weekday seasonality forecasts and prediction intervals.
 - `GET /api/v1/expiry` — Module 02 FEFO projections, wastage sensitivity bounds, and batch alerts.
@@ -48,6 +50,7 @@ Error responses omit stack traces and secrets:
 
 ## Security & Facility Scoping
 - `VIEWER`: Strictly read-only regional overview.
+- `DEMO_REVIEWER`: Time-bounded ephemeral reviewer for public demos; strictly read-only inspection plus isolated `SIMULATIONS_RUN` dry runs (cannot approve/reject workflows, manage users, mutate settings, or reset simulator baselines).
 - `PHARMACIST`: Restricted to `assigned_facility_id`; cross-facility queries return HTTP `403`.
 - `SUPPLY_MANAGER`: Reviews and transitions transfer & procurement workflows; denied Admin settings/audit routes (`403`).
 - `ADMIN`: Manages users, engine settings, audit verification, and simulator resets; separation of duties prevents approving clinical transfers/procurement (`403`).

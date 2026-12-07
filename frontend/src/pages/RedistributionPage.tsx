@@ -29,6 +29,7 @@ import type {
   TransferProposal,
   WorkflowRecordView,
 } from "../types/api";
+import { DEFAULT_DISPLAY_TIMEZONE, formatDisplayDate } from "../utils/datetime";
 
 interface PendingAction {
   workflow: WorkflowRecordView;
@@ -58,8 +59,15 @@ export default function RedistributionPage() {
     null,
   );
 
-  const canManage = user?.role === "SUPPLY_MANAGER" || user?.role === "ADMIN";
-  const canOperate = canManage || user?.role === "PHARMACIST";
+  const canManage =
+    user?.role === "SUPPLY_MANAGER" ||
+    user?.role === "DEMO_SUPPLY_MANAGER" ||
+    user?.role === "ADMIN" ||
+    user?.role === "DEMO_ADMIN";
+  const canOperate =
+    canManage ||
+    user?.role === "PHARMACIST" ||
+    user?.role === "DEMO_PHARMACIST";
 
   const loadData = () => {
     const ctrl = new AbortController();
@@ -156,7 +164,18 @@ export default function RedistributionPage() {
           title="Redistribution Planner & Transfer Governance"
           description="Module 03 donor-protected rebalancing across regional clinics and hospitals paired with Module 06 concurrency-safe approval workflows."
           actions={
-            overview && <Chip tone="neutral">As of {overview.as_of_date}</Chip>
+            overview && (
+              <div className="flex-row" style={{ flexWrap: "wrap" }}>
+                <Chip tone="neutral">
+                  Snapshot Date:{" "}
+                  {formatDisplayDate(
+                    overview.as_of_date,
+                    DEFAULT_DISPLAY_TIMEZONE,
+                  )}
+                </Chip>
+                <Chip tone="hypothetical">Simulated Data</Chip>
+              </div>
+            )
           }
         />
       </GlassSurface>

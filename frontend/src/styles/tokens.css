@@ -90,4 +90,26 @@
   /* Layout Metrics */
   --rail-width: 248px;
   --measure-editorial: 70ch;
+
+  /* Split Glass Login & Vector Brand Tokens */
+  --login-bg-deep: #160a1e;
+  --login-bg-mid: #21122b;
+  --login-bg-plum: #381b49;
+  --login-ink: #f5ecf2;
+  --login-ink-muted: #cdb9d0;
+  --login-accent: #c9a7eb;
+  --login-accent-warm: #ff9f6b;
+  --login-rose: #f4a6b8;
+  --login-saffron: #f2b84b;
+  --login-healthy: #6be3ce;
+  --login-glass-bg: linear-gradient(
+    145deg,
+    rgba(46, 26, 61, 0.84),
+    rgba(28, 15, 39, 0.74)
+  );
+  --login-glass-border: rgba(201, 167, 235, 0.3);
+  --login-control-bg: rgba(26, 14, 37, 0.78);
+  --login-control-border: rgba(205, 185, 208, 0.48);
+  --brand-cross-cut: #ffffff;
+  --brand-mask-hide: #000000;
 }

@@ -1,4 +1,13 @@
-export type UserRole = "VIEWER" | "PHARMACIST" | "SUPPLY_MANAGER" | "ADMIN";
+export type UserRole =
+  | "VIEWER"
+  | "DEMO_REVIEWER"
+  | "DEMO_VIEWER"
+  | "DEMO_PHARMACIST"
+  | "DEMO_SUPPLY_MANAGER"
+  | "DEMO_ADMIN"
+  | "PHARMACIST"
+  | "SUPPLY_MANAGER"
+  | "ADMIN";
 export type RiskTier = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
 export type ExpiryRiskTier = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
 export type ExplanationDepth = "STANDARD" | "DETAILED" | "TECHNICAL";
@@ -43,14 +52,113 @@ export interface AuthenticatedUser {
   username: string;
   role: UserRole;
   assigned_facility_id: string | null;
+  display_name?: string | null;
+  job_title?: string | null;
+  sandbox_id?: string | null;
+  expires_at?: string | null;
   is_active: boolean;
   token_version: number;
   version: number;
 }
 
+export interface DemoPortalInfo {
+  role: UserRole;
+  title: string;
+  job_title: string;
+  description: string;
+  landing_route: string;
+}
+
+export interface DemoConfigData {
+  demo_mode: boolean;
+  environment_badge: string;
+  ttl_minutes: number;
+  role_label: string;
+  portals?: DemoPortalInfo[];
+}
+
+export interface DemoAccessCredentialsData {
+  display_name: string;
+  job_title: string;
+  username: string;
+  password: string;
+  role: UserRole;
+  assigned_facility_id?: string | null;
+  sandbox_id?: string | null;
+  landing_route?: string;
+  environment_badge: string;
+  expires_at: string;
+  ttl_seconds: number;
+  regeneration_token?: string;
+}
+
 export interface UserPublicView extends AuthenticatedUser {
   created_at: string;
   updated_at: string;
+}
+
+export type RegistrationStatus =
+  | "DRAFT"
+  | "EMAIL_VERIFICATION_PENDING"
+  | "PENDING_ADMIN_APPROVAL"
+  | "APPROVED"
+  | "REJECTED"
+  | "EXPIRED"
+  | "CANCELLED";
+
+export interface RegistrationPublicView {
+  id: string;
+  full_name: string;
+  work_email: string;
+  requested_username: string;
+  job_title: string;
+  organization: string;
+  requested_role: UserRole | string;
+  requested_facility_id: string | null;
+  explanation: string | null;
+  status: RegistrationStatus;
+  email_verified: boolean;
+  email_delivery_mode: string;
+  more_info_prompt: string | null;
+  applicant_followup_note: string | null;
+  approved_role: string | null;
+  approved_facility_id: string | null;
+  decision_reason: string | null;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+  created_user_id: string | null;
+  sandbox_id: string | null;
+  expires_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface RegistrationSubmissionReceipt {
+  registration: RegistrationPublicView;
+  lookup_secret: string;
+  verification_code: string | null;
+  notice: string;
+}
+
+export interface PermissionMatrixRow {
+  permission_key: string;
+  capability: string;
+  notes: string;
+  viewer: boolean;
+  pharmacist: boolean;
+  supply_manager: boolean;
+  admin: boolean;
+}
+
+export interface PermissionMatrixResponse {
+  rows: PermissionMatrixRow[];
+}
+
+export interface RevokeSessionsResponse {
+  user_id: string;
+  sessions_revoked: number;
+  new_token_version: number;
 }
 
 export interface HealthData {
@@ -59,6 +167,9 @@ export interface HealthData {
   database_ready: boolean;
   regional_state_seeded: boolean;
   pdf_capability: PdfCapabilityStatus;
+  server_time_utc?: string;
+  display_timezone?: string;
+  demo_mode?: boolean;
 }
 
 export interface EvidenceFact {
@@ -229,6 +340,10 @@ export interface FacilityMedicineStatusRow {
 
 export interface DashboardSummaryData {
   as_of_date: string;
+  server_time_utc: string;
+  snapshot_generated_at_utc: string;
+  display_timezone: string;
+  is_simulated_data: boolean;
   simulator_seed: number;
   facilities_count: number;
   medicines_count: number;
@@ -249,6 +364,53 @@ export interface DashboardSummaryData {
   top_procurement_suggestions: ProcurementSuggestion[];
   top_bottlenecks: BottleneckFinding[];
   network_explanation: DecisionExplanation;
+}
+
+export type TimeSeriesRangeKey = "7D" | "1M" | "6M" | "1Y" | "CUSTOM";
+
+export interface DashboardTimeSeriesPoint {
+  bucket_key: string;
+  label: string;
+  start_date: string;
+  end_date: string;
+  demand_units: number;
+  inventory_level_units: number;
+  lower_demand_bound: number | null;
+  upper_demand_bound: number | null;
+  series_kind: "OBSERVED" | "FORECAST";
+  receipts_units: number;
+}
+
+export interface MonthlyNavBucket {
+  month_key: string;
+  label: string;
+  total_demand_units: number;
+  closing_inventory_units: number;
+  days_count: number;
+}
+
+export interface DashboardTimeSeriesData {
+  facility_id: string;
+  facility_name: string;
+  medicine_id: string;
+  medicine_name: string;
+  unit: string;
+  range_key: TimeSeriesRangeKey;
+  granularity: "DAILY" | "MONTHLY";
+  as_of_date: string;
+  range_start_date: string;
+  range_end_date: string;
+  server_time_utc: string;
+  snapshot_generated_at_utc: string;
+  display_timezone: string;
+  is_simulated_data: boolean;
+  current_usable_stock: number;
+  predicted_stockout_date: string | null;
+  total_demand_units: number;
+  total_receipts_units: number;
+  net_stock_change_units: number;
+  points: DashboardTimeSeriesPoint[];
+  monthly_strip: MonthlyNavBucket[];
 }
 
 export interface FacilityRef {
@@ -567,8 +729,13 @@ export interface NetworkOverviewData {
     network_dependency_summary: {
       total_nodes: number;
       total_edges: number;
+      directed_transit_links: number;
+      connected_facility_pairs: number;
       single_route_link_count: number;
       network_fragmentation_components: number;
+      weakly_connected_components: number;
+      strongly_connected_components: number;
+      disconnected_components: number;
     };
     supplier_dependency_summary: {
       medicines_with_suppliers: number;

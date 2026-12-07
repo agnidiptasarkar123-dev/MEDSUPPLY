@@ -13,7 +13,14 @@ interface AuthContextValue {
   user: AuthenticatedUser | null;
   loading: boolean;
   sessionExpiredMessage: string | null;
-  login: (username: string, password: string) => Promise<void>;
+  pendingLandingRoute: string | null;
+  login: (
+    username: string,
+    password: string,
+    rememberMe?: boolean,
+    landingRoute?: string,
+  ) => Promise<void>;
+  consumePendingLandingRoute: () => string | null;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
   clearSessionExpiredMessage: () => void;
@@ -27,6 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<
     string | null
   >(null);
+  const [pendingLandingRoute, setPendingLandingRoute] = useState<string | null>(
+    null,
+  );
 
   const refreshSession = useCallback(async () => {
     try {
@@ -46,21 +56,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refreshSession();
     return onUnauthorizedSession(() => {
       setUser(null);
+      setPendingLandingRoute(null);
       setSessionExpiredMessage(
         "Your session expired or was revoked. Please sign in again.",
       );
     });
   }, [refreshSession]);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const resp = await apiRequest<AuthenticatedUser>("/api/v1/auth/login", {
-      method: "POST",
-      body: { username, password },
-      skipUnauthorizedBroadcast: true,
-    });
-    setUser(resp.data);
-    setSessionExpiredMessage(null);
-  }, []);
+  const login = useCallback(
+    async (
+      username: string,
+      password: string,
+      rememberMe = false,
+      landingRoute?: string,
+    ) => {
+      const resp = await apiRequest<AuthenticatedUser>("/api/v1/auth/login", {
+        method: "POST",
+        body: { username, password, remember_me: rememberMe },
+        skipUnauthorizedBroadcast: true,
+      });
+      setPendingLandingRoute(landingRoute ?? null);
+      setUser(resp.data);
+      setSessionExpiredMessage(null);
+    },
+    [],
+  );
+
+  const consumePendingLandingRoute = useCallback(() => {
+    const current = pendingLandingRoute;
+    if (current) setPendingLandingRoute(null);
+    return current;
+  }, [pendingLandingRoute]);
 
   const logout = useCallback(async () => {
     try {
@@ -70,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     } finally {
       setUser(null);
+      setPendingLandingRoute(null);
     }
   }, []);
 
@@ -79,7 +106,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         loading,
         sessionExpiredMessage,
+        pendingLandingRoute,
         login,
+        consumePendingLandingRoute,
         logout,
         refreshSession,
         clearSessionExpiredMessage: () => setSessionExpiredMessage(null),

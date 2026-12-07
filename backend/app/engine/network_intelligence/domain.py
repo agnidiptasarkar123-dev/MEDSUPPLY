@@ -934,6 +934,9 @@ class NetworkDependencySummary(BaseModel):
     critical_connectivity_link_ids: tuple[str, ...]
     isolated_facility_ids: tuple[str, ...]
     network_fragmentation_components: int
+    weakly_connected_components: int = 1
+    strongly_connected_components: int = 1
+    disconnected_components: int = 0
     systemic_risk_finding_count: int
 
 

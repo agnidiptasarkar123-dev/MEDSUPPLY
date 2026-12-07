@@ -44,6 +44,11 @@ class SecuritySettings(BaseModel):
     login_rate_limit: int = 10
     write_rate_limit: int = 30
     audit_verify_rate_limit: int = 10
+    demo_mode: bool = True
+    demo_credential_ttl_minutes: int = 30
+    demo_max_active_accounts: int = 50
+    demo_access_rate_limit: int = 10
+    display_timezone: str = "Asia/Kolkata"
 
     @field_validator("jwt_secret_key", "csrf_secret_key", mode="before")
     @classmethod
@@ -101,6 +106,14 @@ class SecuritySettings(BaseModel):
         origins_raw = os.environ.get("MEDSUPPLY_TRUSTED_ORIGINS", "https://localhost")
         origins = tuple(o.strip() for o in origins_raw.split(",") if o.strip())
         is_prod = env == "production"
+        demo_mode_raw = os.environ.get("MEDSUPPLY_DEMO_MODE")
+        if demo_mode_raw is None:
+            demo_mode = not is_prod
+        else:
+            demo_mode = demo_mode_raw.strip().lower() in ("1", "true", "yes", "on")
+        display_tz = (
+            os.environ.get("MEDSUPPLY_DISPLAY_TIMEZONE", "Asia/Kolkata").strip() or "Asia/Kolkata"
+        )
         return cls(
             environment=env,
             database_url=os.environ.get("MEDSUPPLY_DATABASE_URL", "sqlite:///./medsupply.db"),
@@ -109,4 +122,6 @@ class SecuritySettings(BaseModel):
             cookie_secure=is_prod,
             hsts_enabled=is_prod,
             trusted_origins=origins,
+            demo_mode=demo_mode,
+            display_timezone=display_tz,
         )

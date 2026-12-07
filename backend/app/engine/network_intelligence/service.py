@@ -26,6 +26,7 @@ from app.engine.network_intelligence.facility_analysis import analyze_facility_b
 from app.engine.network_intelligence.graph import (
     build_regional_dependency_graph,
     compute_fragmentation_components,
+    compute_strongly_connected_components,
 )
 from app.engine.network_intelligence.observations import attach_canonical_snapshot_fingerprint
 from app.engine.network_intelligence.redistribution_analysis import (
@@ -137,6 +138,8 @@ def analyze_network_bottlenecks(
         )
     )
     comp_count = compute_fragmentation_components(graph)
+    scc_count = compute_strongly_connected_components(graph)
+    disconn_count = max(0, comp_count - 1) if graph.facility_ids else 0
 
     missing_cats: list[str] = []
     if fac_out.facilities_with_insufficient_history:
@@ -194,6 +197,9 @@ def analyze_network_bottlenecks(
             critical_connectivity_link_ids=route_out.critical_bridge_link_ids,
             isolated_facility_ids=route_out.isolated_facility_ids,
             network_fragmentation_components=comp_count,
+            weakly_connected_components=comp_count,
+            strongly_connected_components=scc_count,
+            disconnected_components=disconn_count,
             systemic_risk_finding_count=sys_count,
         ),
         unresolved_shortage_summary=UnresolvedShortageSummary(

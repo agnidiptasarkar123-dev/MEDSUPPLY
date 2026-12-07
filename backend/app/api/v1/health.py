@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AppContainer, get_container, get_db, get_request_id
+from app.core.time_utils import current_utc_timestamp
 from app.engine.reporting.export.pdf_export import detect_pdf_capability
 from app.models.regional_platform import RegionalStateRecord
 from app.schemas.common import ApiSuccessResponse
@@ -33,6 +34,9 @@ def get_health(
             database_ready=True,
             regional_state_seeded=row is not None,
             pdf_capability=detect_pdf_capability(),
+            server_time_utc=current_utc_timestamp(),
+            display_timezone=container.settings.display_timezone,
+            demo_mode=container.settings.demo_mode,
         ),
         request_id=get_request_id(request),
     )

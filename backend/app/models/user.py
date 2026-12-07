@@ -14,7 +14,8 @@ class User(Base):
         CheckConstraint("token_version >= 1", name="ck_users_token_version_pos"),
         CheckConstraint("version >= 1", name="ck_users_version_pos"),
         CheckConstraint(
-            "role IN ('VIEWER', 'PHARMACIST', 'SUPPLY_MANAGER', 'ADMIN')",
+            "role IN ('VIEWER', 'DEMO_REVIEWER', 'DEMO_VIEWER', 'DEMO_PHARMACIST', "
+            "'DEMO_SUPPLY_MANAGER', 'DEMO_ADMIN', 'PHARMACIST', 'SUPPLY_MANAGER', 'ADMIN')",
             name="ck_users_valid_role",
         ),
     )
@@ -24,6 +25,12 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     role: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
     assigned_facility_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    job_title: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    sandbox_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    expires_at: Mapped[datetime.datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, server_default=func.now(), nullable=False

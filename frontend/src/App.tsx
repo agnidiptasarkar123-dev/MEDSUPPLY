@@ -1,5 +1,5 @@
-import { lazy, Suspense } from "react";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useEffect } from "react";
+import { BrowserRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { AmbientMesh } from "./components/AmbientMesh";
 import { AppShell } from "./components/AppShell";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -44,7 +44,17 @@ function PageLoadingSkeleton({ label }: { label: string }) {
 }
 
 function AuthenticatedApp() {
-  const { user, loading } = useAuth();
+  const { user, loading, pendingLandingRoute, consumePendingLandingRoute } =
+    useAuth();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!user || !pendingLandingRoute) return;
+    const target = consumePendingLandingRoute();
+    if (target) {
+      navigate(target, { replace: true });
+    }
+  }, [user, pendingLandingRoute, consumePendingLandingRoute, navigate]);
 
   if (loading) {
     return (

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="MedSupply Application Icon 256px">
+  <defs>
+    <mask id="app-cross">
+      <rect width="128" height="128" fill="#ffffff" />
+      <rect x="54" y="42" width="20" height="44" rx="4" fill="#000000" />
+      <rect x="42" y="54" width="44" height="20" rx="4" fill="#000000" />
+    </mask>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="64" fill="#F6EFE9" stroke="#E5D8CE" stroke-width="4" />
+  <g transform="translate(24,24) scale(1.625)">
+    <g mask="url(#app-cross)">
+      <path d="M64 16 C40 16 18 32 16 56 C15 69 22 80 34 84 C47 88 54 74 64 64 Z" fill="#FF9F6B" />
+      <path d="M16 56 C14 82 32 110 62 112 C69 112 72 96 66 80 C60 66 36 62 16 56 Z" fill="#F4A6B8" />
+      <path d="M64 16 C92 16 114 38 112 64 C111 76 102 82 88 78 C74 74 66 56 64 16 Z" fill="#C9A7EB" />
+      <path d="M62 112 C94 114 114 90 112 64 C96 58 76 62 66 76 C58 88 56 106 62 112 Z" fill="#6B3FA0" />
+    </g>
+    <path d="M31 74 Q42 94 58 98" fill="none" stroke="#FFFDFB" stroke-width="2.5" stroke-linecap="round" />
+    <path d="M84 36 Q99 50 96 72 Q91 89 72 96" fill="none" stroke="#FFFDFB" stroke-width="2.75" stroke-linecap="round" />
+    <circle cx="31" cy="74" r="4" fill="#FFFDFB" />
+    <circle cx="84" cy="36" r="4" fill="#FFFDFB" />
+    <circle cx="96" cy="72" r="4.5" fill="#FFFDFB" />
+    <circle cx="72" cy="96" r="3.5" fill="#FFFDFB" />
+  </g>
+</svg>

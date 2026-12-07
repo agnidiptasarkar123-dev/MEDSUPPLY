@@ -25,6 +25,7 @@ import {
 } from "../components/primitives";
 import { useAuth } from "../context/AuthContext";
 import type { ProcurementOverviewData, WorkflowRecordView } from "../types/api";
+import { DEFAULT_DISPLAY_TIMEZONE, formatDisplayDate } from "../utils/datetime";
 
 interface PendingProcurementAction {
   workflow: WorkflowRecordView;
@@ -51,8 +52,15 @@ export default function ProcurementPage() {
     null,
   );
 
-  const canManage = user?.role === "SUPPLY_MANAGER" || user?.role === "ADMIN";
-  const canOperate = canManage || user?.role === "PHARMACIST";
+  const canManage =
+    user?.role === "SUPPLY_MANAGER" ||
+    user?.role === "DEMO_SUPPLY_MANAGER" ||
+    user?.role === "ADMIN" ||
+    user?.role === "DEMO_ADMIN";
+  const canOperate =
+    canManage ||
+    user?.role === "PHARMACIST" ||
+    user?.role === "DEMO_PHARMACIST";
 
   const loadData = () => {
     const ctrl = new AbortController();
@@ -137,7 +145,18 @@ export default function ProcurementPage() {
           title="Procurement Planning & Replenishment"
           description="Module 04 lead-time reorder optimization separating Baseline (No Transfer), Committed (Approved Inbound), and Conditional (With Pending Proposals) to prevent duplicate orders."
           actions={
-            overview && <Chip tone="neutral">As of {overview.as_of_date}</Chip>
+            overview && (
+              <div className="flex-row" style={{ flexWrap: "wrap" }}>
+                <Chip tone="neutral">
+                  Snapshot Date:{" "}
+                  {formatDisplayDate(
+                    overview.as_of_date,
+                    DEFAULT_DISPLAY_TIMEZONE,
+                  )}
+                </Chip>
+                <Chip tone="hypothetical">Simulated Data</Chip>
+              </div>
+            )
           }
         />
       </GlassSurface>

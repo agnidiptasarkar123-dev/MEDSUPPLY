@@ -12,6 +12,7 @@ from app.api.v1 import (
     network,
     procurement,
     redistribution,
+    registrations,
     reports,
     settings,
     simulations,
@@ -23,6 +24,8 @@ v1_router = APIRouter(prefix="/api/v1")
 v1_router.include_router(health.router)
 v1_router.include_router(auth.router)
 v1_router.include_router(users.router)
+v1_router.include_router(users.permissions_router)
+v1_router.include_router(registrations.router)
 v1_router.include_router(dashboard.router)
 v1_router.include_router(inventory.router)
 v1_router.include_router(forecasts.router)

@@ -106,8 +106,11 @@ export default function SimulationLabPage() {
 
   const canRun =
     user?.role === "SUPPLY_MANAGER" ||
+    user?.role === "DEMO_SUPPLY_MANAGER" ||
     user?.role === "PHARMACIST" ||
-    user?.role === "ADMIN";
+    user?.role === "DEMO_PHARMACIST" ||
+    user?.role === "ADMIN" ||
+    user?.role === "DEMO_ADMIN";
 
   const loadTwin = () => {
     const ctrl = new AbortController();

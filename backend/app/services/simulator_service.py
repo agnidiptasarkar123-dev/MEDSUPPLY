@@ -1,6 +1,9 @@
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.core.security.passwords import PasswordService
+from app.core.security.permissions import UserRole
+from app.db.base import utc_now
 from app.db.migrations.runner import begin_immediate
 from app.models.approval_decision import ApprovalDecision
 from app.models.audit_log import AuditLogEntry
@@ -10,6 +13,7 @@ from app.models.regional_platform import (
     RegionalStateRecord,
     SimulationRunRecord,
 )
+from app.models.registration import UserRegistrationRequest
 from app.models.user import User
 from app.models.workflow import (
     InventoryReservation,
@@ -20,6 +24,7 @@ from app.schemas.audit import AuditAction
 from app.schemas.platform import PlatformSettingsConfig
 from app.schemas.workflow import SimulatorResetResponse
 from app.services.audit_service import append_audit_event
+from app.services.auth_service import seed_demo_admin_sandbox
 from app.services.demo_seed_service import (
     DEMO_SEED,
     REGIONAL_STATE_KEY,
@@ -39,6 +44,41 @@ def reset_simulator_workflows(
     """Clear simulated workflows/reservations/states while strictly preserving audit history."""
     begin_immediate(session)
     audit_count_before = int(session.scalar(select(func.count()).select_from(AuditLogEntry)) or 0)
+
+    if admin_user.role == UserRole.DEMO_ADMIN.value and admin_user.sandbox_id:
+        sbx = admin_user.sandbox_id
+        _ = session.execute(
+            delete(UserRegistrationRequest).where(UserRegistrationRequest.sandbox_id == sbx)
+        )
+        _ = session.execute(
+            delete(User).where(User.sandbox_id == sbx, User.id != admin_user.id)
+        )
+        seed_demo_admin_sandbox(
+            session,
+            sandbox_id=sbx,
+            password_service=PasswordService(time_cost=1, memory_cost_kib=1024, parallelism=1),
+            now=utc_now(),
+        )
+        append_audit_event(
+            session,
+            actor_user_id=admin_user.id,
+            actor_role=admin_user.role,
+            action=AuditAction.SIMULATOR_RESET,
+            entity_type="SimulatorState",
+            entity_id=f"SANDBOX-{sbx}",
+            previous_status="ACTIVE",
+            new_status="RESET",
+            reason=reason,
+            request_id=request_id,
+            after_state={"sandbox_id": sbx, "reseed_demo": True},
+        )
+        session.commit()
+        return SimulatorResetResponse(
+            workflows_cleared=0,
+            reservations_cleared=0,
+            audit_entries_preserved=audit_count_before,
+            demo_workflows_seeded=2,
+        )
 
     res_deleted = int(getattr(session.execute(delete(InventoryReservation)), "rowcount", 0) or 0)
     _ = session.execute(delete(IdempotencyRecord))

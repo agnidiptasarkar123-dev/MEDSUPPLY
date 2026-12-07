@@ -4,7 +4,12 @@ import secrets
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.security.permissions import UserRole, enforce_facility_access
+from app.core.security.permissions import (
+    UserRole,
+    enforce_facility_access,
+    is_pharmacist_role,
+    is_viewer_role,
+)
 from app.db.base import utc_now
 from app.db.migrations.runner import begin_immediate
 from app.models.approval_decision import ApprovalDecision
@@ -124,8 +129,8 @@ def list_workflows(
         .where(WorkflowRecord.recommendation_type == kind.value)
     )
     role = UserRole(actor.role)
-    if role == UserRole.PHARMACIST or (
-        role == UserRole.VIEWER and actor.assigned_facility_id is not None
+    if is_pharmacist_role(role) or (
+        is_viewer_role(role) and actor.assigned_facility_id is not None
     ):
         fac = actor.assigned_facility_id or "__UNASSIGNED__"
         cond: ColumnElement[bool]

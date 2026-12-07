@@ -225,6 +225,34 @@ const STATUS_MAP: Record<string, StatusTokenSpec> = {
     icon: <FlaskConical size={13} strokeWidth={1.85} aria-hidden="true" />,
     label: "Contextual Change",
   },
+  DRAFT: {
+    bg: "var(--status-unknown-bg)",
+    fg: "var(--status-unknown-fg)",
+    border: "var(--status-unknown-border)",
+    icon: <Clock size={13} strokeWidth={1.85} aria-hidden="true" />,
+    label: "Draft",
+  },
+  EMAIL_VERIFICATION_PENDING: {
+    bg: "var(--status-proposed-bg)",
+    fg: "var(--status-proposed-fg)",
+    border: "var(--status-proposed-border)",
+    icon: <Clock size={13} strokeWidth={1.85} aria-hidden="true" />,
+    label: "Verify Email",
+  },
+  PENDING_ADMIN_APPROVAL: {
+    bg: "var(--status-proposed-bg)",
+    fg: "var(--status-proposed-fg)",
+    border: "var(--status-proposed-border)",
+    icon: <Clock size={13} strokeWidth={1.85} aria-hidden="true" />,
+    label: "Pending Admin Approval",
+  },
+  CANCELLED: {
+    bg: "var(--status-unknown-bg)",
+    fg: "var(--status-unknown-fg)",
+    border: "var(--status-unknown-border)",
+    icon: <XCircle size={13} strokeWidth={1.85} aria-hidden="true" />,
+    label: "Cancelled",
+  },
 };
 
 export function StatusBadge({

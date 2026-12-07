@@ -1,3 +1,4 @@
+import datetime
 import time
 
 from app.core.security.permissions import UserRole
@@ -143,6 +144,7 @@ def test_phase10_full_platform_api_journey_and_rbac() -> None:
     r_base = client.get("/api/v1/simulations/baseline")
     assert r_base.status_code == 200
     as_of = r_base.json()["data"]["as_of_date"]
+    end_dt = (datetime.date.fromisoformat(as_of) + datetime.timedelta(days=5)).isoformat()
 
     sim_req = {
         "scenario_id": "SCN-SURGE-X",
@@ -156,7 +158,7 @@ def test_phase10_full_platform_api_journey_and_rbac() -> None:
                 "facility_id": "FAC-A",
                 "medicine_id": "MED-X",
                 "start_date": as_of,
-                "end_date": "2026-04-20",
+                "end_date": end_dt,
                 "demand_multiplier": 1.6,
             }
         ],

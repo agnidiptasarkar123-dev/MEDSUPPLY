@@ -30,5 +30,15 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [
+        "src/types/**",
+        "src/**/*.d.ts",
+        "src/test/**",
+      ],
+      reporter: ["text", "html", "json-summary"],
+    },
   },
 });

@@ -188,6 +188,9 @@ class HealthResponse(BaseModel):
     database_ready: bool
     regional_state_seeded: bool
     pdf_capability: PdfCapabilityStatus
+    server_time_utc: datetime.datetime
+    display_timezone: str
+    demo_mode: bool
 
 
 class FacilityMedicineStatusRow(BaseModel):
@@ -216,6 +219,10 @@ class DashboardSummaryResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     as_of_date: datetime.date
+    server_time_utc: datetime.datetime
+    snapshot_generated_at_utc: datetime.datetime
+    display_timezone: str
+    is_simulated_data: bool = True
     simulator_seed: int
     facilities_count: int
     medicines_count: int
@@ -236,6 +243,63 @@ class DashboardSummaryResponse(BaseModel):
     top_procurement_suggestions: tuple[ProcurementSuggestion, ...]
     top_bottlenecks: tuple[BottleneckFinding, ...]
     network_explanation: DecisionExplanation
+
+
+class DashboardTimeSeriesPoint(BaseModel):
+    """Unified observed/projected demand and inventory trajectory bucket."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    bucket_key: str
+    label: str
+    start_date: datetime.date
+    end_date: datetime.date
+    demand_units: float
+    inventory_level_units: float
+    lower_demand_bound: float | None = None
+    upper_demand_bound: float | None = None
+    series_kind: str  # "OBSERVED" | "FORECAST"
+    receipts_units: float = 0.0
+
+
+class MonthlyNavBucket(BaseModel):
+    """Compact month summary selector for 6M/1Y dashboard windows."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    month_key: str
+    label: str
+    total_demand_units: float
+    closing_inventory_units: float
+    days_count: int
+
+
+class DashboardTimeSeriesResponse(BaseModel):
+    """Aggregated backend time-series payload across 7D, 1M, 6M, 1Y, and CUSTOM ranges."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    facility_id: str
+    facility_name: str
+    medicine_id: str
+    medicine_name: str
+    unit: str
+    range_key: str
+    granularity: str  # "DAILY" | "MONTHLY"
+    as_of_date: datetime.date
+    range_start_date: datetime.date
+    range_end_date: datetime.date
+    server_time_utc: datetime.datetime
+    snapshot_generated_at_utc: datetime.datetime
+    display_timezone: str
+    is_simulated_data: bool = True
+    current_usable_stock: int
+    predicted_stockout_date: datetime.date | None
+    total_demand_units: float
+    total_receipts_units: float
+    net_stock_change_units: float
+    points: tuple[DashboardTimeSeriesPoint, ...]
+    monthly_strip: tuple[MonthlyNavBucket, ...]
 
 
 class InventoryBatchView(BaseModel):

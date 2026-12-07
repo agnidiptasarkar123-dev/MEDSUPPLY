@@ -22,6 +22,7 @@ import {
   Table,
 } from "../components/primitives";
 import type { ForecastResponse } from "../types/api";
+import { DEFAULT_DISPLAY_TIMEZONE, formatDisplayDate } from "../utils/datetime";
 
 export default function PredictionsPage() {
   const [forecasts, setForecasts] = useState<ForecastResponse[]>([]);
@@ -98,7 +99,16 @@ export default function PredictionsPage() {
           description="Module 01 Holt-style weekday-adjusted exponential smoothing forecasts with explicit prediction bounds, observation coverage, and deterministic days-of-cover alerts."
           actions={
             activeForecast && (
-              <Chip tone="neutral">As of {activeForecast.as_of_date}</Chip>
+              <div className="flex-row" style={{ flexWrap: "wrap" }}>
+                <Chip tone="neutral">
+                  Snapshot Date:{" "}
+                  {formatDisplayDate(
+                    activeForecast.as_of_date,
+                    DEFAULT_DISPLAY_TIMEZONE,
+                  )}
+                </Chip>
+                <Chip tone="hypothetical">Simulated Data</Chip>
+              </div>
             )
           }
         />

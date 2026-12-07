@@ -4,13 +4,17 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.security.passwords import PasswordPolicyError, PasswordService
-from app.core.security.permissions import UserRole
+from app.core.security.permissions import DEMO_ROLES, UserRole, is_demo_role
 from app.db.base import utc_now
 from app.db.migrations.runner import begin_immediate
 from app.models.user import User
 from app.models.user_session import UserSession
 from app.schemas.audit import AuditAction
-from app.schemas.users import PaginatedUsersResponse, UserPublicView
+from app.schemas.users import (
+    PaginatedUsersResponse,
+    RevokeSessionsResponse,
+    UserPublicView,
+)
 from app.services.audit_service import append_audit_event
 from app.services.auth_service import normalize_username
 from app.services.exceptions import (
@@ -90,6 +94,19 @@ def bootstrap_initial_admin(
     return admin
 
 
+def _enforce_user_sandbox_access(*, actor: User, target: User) -> None:
+    """Block DEMO_ADMIN from viewing, mutating, or revoking real/cross-sandbox accounts."""
+    if actor.role == UserRole.DEMO_ADMIN.value and (
+        actor.sandbox_id is None
+        or target.sandbox_id is None
+        or target.sandbox_id != actor.sandbox_id
+    ):
+        raise ForbiddenError(
+            code="SANDBOX_ISOLATION_VIOLATION",
+            message="Demo administrator actions are restricted to your own sandbox.",
+        )
+
+
 def create_user(
     session: Session,
     *,
@@ -101,9 +118,17 @@ def create_user(
     password_service: PasswordService,
     request_id: str,
 ) -> UserPublicView:
-    """Admin-only user creation preventing duplicates and unscoped pharmacists."""
+    """Admin-only user creation guarding duplicates, sandboxes, and unscoped pharmacists."""
     norm_username = normalize_username(username)
-    if role == UserRole.PHARMACIST and (
+    if actor.role == UserRole.DEMO_ADMIN.value and (
+        role == UserRole.ADMIN or role in DEMO_ROLES
+    ):
+        raise ForbiddenError(
+            code="SANDBOX_ROLE_FORBIDDEN",
+            message="Demo administrator cannot provision production ADMIN or system demo roles.",
+        )
+
+    if role in (UserRole.PHARMACIST, UserRole.DEMO_PHARMACIST) and (
         assigned_facility_id is None or not assigned_facility_id.strip()
     ):
         raise WorkflowValidationError(
@@ -126,12 +151,15 @@ def create_user(
         )
 
     now = utc_now()
+    is_demo_actor = actor.role == UserRole.DEMO_ADMIN.value
     new_user = User(
-        id=f"USR-{secrets.token_hex(8).upper()}",
+        id=f"USR-{'SBX-' if is_demo_actor else ''}{secrets.token_hex(8).upper()}",
         username=norm_username,
         password_hash=pw_hash,
         role=role.value,
         assigned_facility_id=assigned_facility_id.strip() if assigned_facility_id else None,
+        sandbox_id=actor.sandbox_id if is_demo_actor else None,
+        expires_at=actor.expires_at if is_demo_actor else None,
         is_active=True,
         created_at=now,
         updated_at=now,
@@ -149,13 +177,14 @@ def create_user(
         entity_type="User",
         entity_id=new_user.id,
         previous_status=None,
-        new_status="ACTIVE",
+        new_status="ACTIVE_DEMO" if is_demo_actor else "ACTIVE",
         reason=f"User created with role {role.value}.",
         request_id=request_id,
         after_state={
             "username": new_user.username,
             "role": new_user.role,
             "assigned_facility_id": new_user.assigned_facility_id,
+            "sandbox_id": new_user.sandbox_id,
         },
     )
     session.commit()
@@ -165,14 +194,25 @@ def create_user(
 def list_users(
     session: Session,
     *,
+    actor: User | None = None,
     page: int = 1,
     page_size: int = 50,
 ) -> PaginatedUsersResponse:
-    """Return paginated users safely without exposing ``password_hash``."""
-    total = int(session.scalar(select(func.count()).select_from(User)) or 0)
+    """Return paginated users safely scoped to real users or the demo caller's sandbox."""
+    stmt = select(User)
+    count_stmt = select(func.count()).select_from(User)
+    if actor is not None and actor.role == UserRole.DEMO_ADMIN.value:
+        sbx = actor.sandbox_id or "__NO_SANDBOX__"
+        stmt = stmt.where(User.sandbox_id == sbx)
+        count_stmt = count_stmt.where(User.sandbox_id == sbx)
+    elif actor is not None:
+        stmt = stmt.where(User.sandbox_id.is_(None))
+        count_stmt = count_stmt.where(User.sandbox_id.is_(None))
+
+    total = int(session.scalar(count_stmt) or 0)
     offset = (page - 1) * page_size
     rows = session.scalars(
-        select(User).order_by(User.created_at.asc(), User.id.asc()).offset(offset).limit(page_size)
+        stmt.order_by(User.created_at.asc(), User.id.asc()).offset(offset).limit(page_size)
     ).all()
     return PaginatedUsersResponse(
         items=tuple(UserPublicView.model_validate(r) for r in rows),
@@ -205,6 +245,15 @@ def update_user(
     if target is None:
         session.rollback()
         raise ResourceNotFoundError(code="USER_NOT_FOUND", message="Target user does not exist.")
+    _enforce_user_sandbox_access(actor=actor, target=target)
+    if actor.role == UserRole.DEMO_ADMIN.value and role is not None and (
+        role == UserRole.ADMIN or is_demo_role(role)
+    ):
+        session.rollback()
+        raise ForbiddenError(
+            code="SANDBOX_ROLE_FORBIDDEN",
+            message="Demo administrator cannot assign production ADMIN or system demo roles.",
+        )
     if target.version != expected_version:
         session.rollback()
         raise WorkflowConflictError(
@@ -301,6 +350,7 @@ def deactivate_user(
     if target is None:
         session.rollback()
         raise ResourceNotFoundError(code="USER_NOT_FOUND", message="Target user does not exist.")
+    _enforce_user_sandbox_access(actor=actor, target=target)
     if target.version != expected_version:
         session.rollback()
         raise WorkflowConflictError(
@@ -352,3 +402,56 @@ def deactivate_user(
     )
     session.commit()
     return UserPublicView.model_validate(target)
+
+
+def revoke_user_sessions(
+    session: Session,
+    *,
+    actor: User,
+    target_user_id: str,
+    reason: str,
+    request_id: str,
+) -> RevokeSessionsResponse:
+    """Increment token_version and revoke all active sessions for target user (sandbox-safe)."""
+    begin_immediate(session)
+    target = session.scalar(select(User).where(User.id == target_user_id))
+    if target is None:
+        session.rollback()
+        raise ResourceNotFoundError(code="USER_NOT_FOUND", message="Target user does not exist.")
+    _enforce_user_sandbox_access(actor=actor, target=target)
+
+    now = utc_now()
+    target.token_version += 1
+    target.version += 1
+    target.updated_at = now
+    session.add(target)
+
+    res = session.execute(
+        update(UserSession)
+        .where(UserSession.user_id == target.id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    revoked_count = int(getattr(res, "rowcount", 0) or 0)
+    append_audit_event(
+        session,
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        action=AuditAction.USER_SESSIONS_REVOKED,
+        entity_type="User",
+        entity_id=target.id,
+        previous_status="ACTIVE_SESSIONS",
+        new_status="REVOKED",
+        reason=reason.strip() or "Administrator forced session revocation.",
+        request_id=request_id,
+        after_state={
+            "sessions_revoked": revoked_count,
+            "new_token_version": target.token_version,
+            "sandbox_id": target.sandbox_id,
+        },
+    )
+    session.commit()
+    return RevokeSessionsResponse(
+        user_id=target.id,
+        sessions_revoked=revoked_count,
+        new_token_version=target.token_version,
+    )

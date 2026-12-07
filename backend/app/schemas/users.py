@@ -36,11 +36,47 @@ class UserPublicView(BaseModel):
     username: str
     role: UserRole
     assigned_facility_id: str | None
+    display_name: str | None = None
+    job_title: str | None = None
+    sandbox_id: str | None = None
+    expires_at: datetime.datetime | None = None
     is_active: bool
     created_at: datetime.datetime
     updated_at: datetime.datetime
     token_version: int
     version: int
+
+
+class PermissionMatrixRow(BaseModel):
+    """Authoritative backend capability matrix row."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    permission_key: str
+    capability: str
+    notes: str
+    viewer: bool
+    pharmacist: bool
+    supply_manager: bool
+    admin: bool
+
+
+class PermissionMatrixResponse(BaseModel):
+    """Backend-enforced role capability matrix."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    rows: tuple[PermissionMatrixRow, ...]
+
+
+class RevokeSessionsResponse(BaseModel):
+    """Confirmation of forced session revocation for a target user."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    user_id: str
+    sessions_revoked: int
+    new_token_version: int
 
 
 class PaginatedUsersResponse(BaseModel):

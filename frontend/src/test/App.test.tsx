@@ -2,7 +2,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiClientError, apiRequest } from "../api/client";
-import { ForecastBandChart } from "../components/Charts";
+import {
+  ForecastBandChart,
+  NetworkTopologySvg,
+  TimeSeriesSupplyChart,
+} from "../components/Charts";
+import {
+  formatDisplayDate,
+  formatDisplayDateTime,
+  formatRelativeAge,
+  formatRemainingMinutes,
+} from "../utils/datetime";
 import { DecisionReasoningContent } from "../components/DecisionReasoningContent";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { UnauthorisedState } from "../components/UnauthorisedState";
@@ -334,15 +344,13 @@ describe("Dawn & Dusk Primitives, Accessibility & Application Contracts", () => 
       </ThemeProvider>,
     );
 
-    fireEvent.change(screen.getByLabelText(/Coordinator or Staff Username/i), {
+    fireEvent.change(screen.getByLabelText(/Work email or username/i), {
       target: { value: "manager_demo" },
     });
     fireEvent.change(screen.getByLabelText(/^Password$/i), {
       target: { value: "CorrectHorseBatteryStaple2026!" },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: /Sign in to Workspace/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /^Continue$/i }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -494,6 +502,323 @@ describe("Dawn & Dusk Primitives, Accessibility & Application Contracts", () => 
     });
     expect(
       screen.getByDisplayValue(/Transit link undergoing/i),
+    ).toBeInTheDocument();
+  });
+
+  it("supports password toggle, forgot password guidance, and demo-access disclosure on LoginPage", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url === "/api/v1/auth/me") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: false,
+              error: { code: "UNAUTHORIZED", message: "No session" },
+              request_id: "R10",
+            }),
+            { status: 401 },
+          ),
+        );
+      }
+      if (url === "/api/v1/auth/demo-config") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                demo_mode: true,
+                environment_badge: "PUBLIC DEMO — SYNTHETIC DATA",
+                ttl_minutes: 30,
+                role_label: "DEMO_REVIEWER (Read-Only + Simulation)",
+              },
+              request_id: "R11",
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url === "/api/v1/auth/demo-access") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                display_name: "Demo Reviewer 01",
+                job_title: "External Clinical Evaluator",
+                username: "demo_rev_abc123",
+                password: "TmpDemoPass#2026!XYZ",
+                role: "DEMO_REVIEWER",
+                environment_badge: "PUBLIC DEMO — SYNTHETIC DATA",
+                expires_at: "2026-12-07T02:00:00Z",
+                ttl_seconds: 1800,
+              },
+              request_id: "R12",
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <LoginPage />
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: /Coordinator access/i }),
+    ).toBeInTheDocument();
+
+    const passInput = screen.getByLabelText(/^Password$/i);
+    expect(passInput).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByRole("button", { name: /Show password/i }));
+    expect(passInput).toHaveAttribute("type", "text");
+
+    fireEvent.click(screen.getByRole("button", { name: /Forgot password\?/i }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    const demoBtn = await screen.findByRole("button", {
+      name: /View demo access/i,
+    });
+    fireEvent.click(demoBtn);
+
+    expect(await screen.findByText("demo_rev_abc123")).toBeInTheDocument();
+    expect(screen.getByText(/DEMO_REVIEWER/i)).toBeInTheDocument();
+    // Never reveal admin/manager credentials
+    expect(screen.queryByText(/admin_demo/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/manager_demo/i)).not.toBeInTheDocument();
+  });
+
+  it("formats UTC ISO timestamps consistently into Asia/Kolkata display strings", () => {
+    // 2026-06-15T18:45:00Z = 2026-06-16 00:15 IST (+05:30)
+    const istFormatted = formatDisplayDateTime(
+      "2026-06-15T18:45:00Z",
+      "Asia/Kolkata",
+    );
+    expect(istFormatted).toMatch(/16 Jun 2026/);
+    expect(istFormatted).toMatch(/00:15/);
+    expect(formatDisplayDate("2026-06-15", "Asia/Kolkata")).toMatch(
+      /15 Jun 2026/,
+    );
+    expect(formatRelativeAge(100_000, 112_000)).toBe("12s ago");
+    expect(
+      formatRemainingMinutes(
+        "2026-06-15T18:45:00Z",
+        Date.parse("2026-06-15T18:30:00Z"),
+      ),
+    ).toBe("15 min remaining");
+  });
+
+  it("renders TimeSeriesSupplyChart with both Demand & Inventory curves and NetworkTopologySvg keyboard selection", () => {
+    const onSelectNode = vi.fn();
+    render(
+      <>
+        <TimeSeriesSupplyChart
+          title="1M Demand & Inventory · FAC-A (MED-X)"
+          unit="vials"
+          granularity="DAILY"
+          isSimulatedLive={true}
+          stockoutLabel="Stockout projected 2026-05-01"
+          points={[
+            {
+              bucket_key: "2026-04-01",
+              label: "2026-04-01",
+              start_date: "2026-04-01",
+              end_date: "2026-04-01",
+              demand_units: 24,
+              inventory_level_units: 220,
+              lower_demand_bound: null,
+              upper_demand_bound: null,
+              series_kind: "OBSERVED",
+              receipts_units: 0,
+            },
+            {
+              bucket_key: "2026-04-02",
+              label: "2026-04-02",
+              start_date: "2026-04-02",
+              end_date: "2026-04-02",
+              demand_units: 28,
+              inventory_level_units: 192,
+              lower_demand_bound: 21,
+              upper_demand_bound: 35,
+              series_kind: "FORECAST",
+              receipts_units: 0,
+            },
+          ]}
+        />
+        <NetworkTopologySvg
+          nodes={[
+            {
+              node_id: "FAC-B",
+              label: "Hub B",
+              node_type: "HUB",
+              risk_tier: "MEDIUM",
+              usable_stock: 1500,
+              bottleneck_count: 1,
+            },
+            {
+              node_id: "FAC-C",
+              label: "Hospital C",
+              node_type: "HOSPITAL",
+              risk_tier: "LOW",
+              usable_stock: 900,
+              bottleneck_count: 0,
+            },
+          ]}
+          edges={[
+            {
+              link_id: "LNK-B-C",
+              from_facility_id: "FAC-B",
+              to_facility_id: "FAC-C",
+              transit_days: 1,
+              max_units: 400,
+              is_single_route: false,
+              disruption_count: 0,
+            },
+            {
+              link_id: "LNK-C-B",
+              from_facility_id: "FAC-C",
+              to_facility_id: "FAC-B",
+              transit_days: 1,
+              max_units: 300,
+              is_single_route: false,
+              disruption_count: 1,
+            },
+          ]}
+          selectedNodeId={null}
+          onSelectNode={onSelectNode}
+        />
+      </>,
+    );
+
+    expect(screen.getByText(/SIMULATED LIVE/i)).toBeInTheDocument();
+    expect(screen.getByText(/Inventory Level \(vials\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /View Data Table/i }));
+    expect(screen.getByText("2026-04-01")).toBeInTheDocument();
+
+    const nodeButtons = screen.getAllByRole("button", { name: /FAC-B/i });
+    fireEvent.click(nodeButtons[0]!);
+    expect(onSelectNode).toHaveBeenCalledWith("FAC-B");
+  });
+
+  it("renders unified 4-portal demo cards, regenerates atomically, and submits registration request safely", async () => {
+    let portalGenCount = 0;
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url === "/api/v1/auth/me" || url === "/api/v1/auth/csrf") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: { csrf_token: "csrf.tok" },
+              request_id: "C1",
+            }),
+            { status: url === "/api/v1/auth/me" ? 401 : 200 },
+          ),
+        );
+      }
+      if (url === "/api/v1/auth/demo-config") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                demo_mode: true,
+                environment_badge: "Synthetic Demo Sandbox",
+                ttl_minutes: 30,
+                role_label: "DEMO_VIEWER",
+                portals: [
+                  {
+                    role: "DEMO_ADMIN",
+                    title: "Administrator / Auditor",
+                    job_title: "Regional System Administrator — Demo",
+                    description: "Manage users and audit logs.",
+                    landing_route: "/approvals-audit",
+                  },
+                  {
+                    role: "DEMO_PHARMACIST",
+                    title: "Pharmacist",
+                    job_title: "Facility Pharmacist",
+                    description: "Inspect batches and FEFO.",
+                    landing_route: "/inventory",
+                  },
+                ],
+              },
+              request_id: "DC2",
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url === "/api/v1/auth/demo-access") {
+        portalGenCount += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              success: true,
+              data: {
+                display_name: "MedSupply Demo Pharmacist",
+                job_title: "Facility Pharmacist",
+                username: `demo_phm_${portalGenCount}`,
+                password: `Secret-${portalGenCount}`,
+                role: "DEMO_PHARMACIST",
+                assigned_facility_id: "FAC-B",
+                sandbox_id: "SBX-TEST",
+                landing_route: "/inventory",
+                environment_badge: "Synthetic Demo Sandbox",
+                expires_at: "2026-12-07T12:00:00Z",
+                ttl_seconds: 1800,
+                regeneration_token: `tok-${portalGenCount}`,
+              },
+              request_id: "DA2",
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <LoginPage />
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: /Explore MedSupply Demo/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Generate demo credentials for Pharmacist/i,
+      }),
+    );
+    expect(await screen.findByText("demo_phm_1")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Regenerate credentials/i }),
+    );
+    expect(await screen.findByText("demo_phm_2")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Request an account/i }),
+    );
+    expect(
+      screen.getByText(
+        /Your requested role is subject to administrator approval/i,
+      ),
     ).toBeInTheDocument();
   });
 });

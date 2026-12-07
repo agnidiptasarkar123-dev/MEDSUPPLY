@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="MedSupply Brand Mark">
+  <defs>
+    <mask id="ms-cross-cutout">
+      <rect width="128" height="128" fill="#ffffff" />
+      <rect x="54" y="42" width="20" height="44" rx="4" fill="#000000" />
+      <rect x="42" y="54" width="44" height="20" rx="4" fill="#000000" />
+    </mask>
+  </defs>
+  <g mask="url(#ms-cross-cutout)">
+    <!-- Upper-left care & urgency lobe (#FF9F6B) -->
+    <path d="M64 16 C40 16 18 32 16 56 C15 69 22 80 34 84 C47 88 54 74 64 64 Z" fill="#FF9F6B" />
+    <!-- Lower-left human care lobe (#F4A6B8) -->
+    <path d="M16 56 C14 82 32 110 62 112 C69 112 72 96 66 80 C60 66 36 62 16 56 Z" fill="#F4A6B8" />
+    <!-- Upper-right network bridge lobe (#C9A7EB) -->
+    <path d="M64 16 C92 16 114 38 112 64 C111 76 102 82 88 78 C74 74 66 56 64 16 Z" fill="#C9A7EB" />
+    <!-- Lower-right clinical anchor lobe (#6B3FA0) -->
+    <path d="M62 112 C94 114 114 90 112 64 C96 58 76 62 66 76 C58 88 56 106 62 112 Z" fill="#6B3FA0" />
+  </g>
+  <!-- Connected supply pathways & facility nodes -->
+  <path d="M31 74 Q42 94 58 98" fill="none" stroke="#FFFDFB" stroke-width="2.5" stroke-linecap="round" />
+  <path d="M84 36 Q99 50 96 72 Q91 89 72 96" fill="none" stroke="#FFFDFB" stroke-width="2.75" stroke-linecap="round" />
+  <circle cx="31" cy="74" r="4" fill="#FFFDFB" />
+  <circle cx="84" cy="36" r="4" fill="#FFFDFB" />
+  <circle cx="96" cy="72" r="4.5" fill="#FFFDFB" />
+  <circle cx="72" cy="96" r="3.5" fill="#FFFDFB" />
+</svg>

@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Info } from "lucide-react";
 import { api } from "../api/endpoints";
 import { NetworkTopologySvg } from "../components/Charts";
 import {
+  Button,
   Chip,
   EmptyState,
   ErrorState,
@@ -14,8 +16,13 @@ import {
   StatusBadge,
   Surface,
   Table,
+  TablePagination,
+  Tooltip,
 } from "../components/primitives";
 import type { NetworkOverviewData } from "../types/api";
+import { DEFAULT_DISPLAY_TIMEZONE, formatDisplayDate } from "../utils/datetime";
+
+const EDGE_PAGE_SIZE = 5;
 
 export default function NetworkPage() {
   const [data, setData] = useState<NetworkOverviewData | null>(null);
@@ -24,8 +31,10 @@ export default function NetworkPage() {
 
   const [severityFilter, setSeverityFilter] = useState("");
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  const [edgePage, setEdgePage] = useState(1);
+  const [showNodeTable, setShowNodeTable] = useState(false);
 
-  const loadNetwork = () => {
+  const loadNetwork = useCallback(() => {
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
@@ -38,12 +47,15 @@ export default function NetworkPage() {
       })
       .finally(() => setLoading(false));
     return () => ctrl.abort();
-  };
+  }, [severityFilter]);
 
   useEffect(() => {
     return loadNetwork();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [severityFilter]);
+  }, [loadNetwork]);
+
+  useEffect(() => {
+    setEdgePage(1);
+  }, [selectedNode, severityFilter]);
 
   const visibleFindings = useMemo(() => {
     if (!data) return [];
@@ -53,6 +65,39 @@ export default function NetworkPage() {
     );
   }, [data, selectedNode]);
 
+  const visibleEdges = useMemo(() => {
+    if (!data) return [];
+    if (!selectedNode) return data.edges;
+    return data.edges.filter(
+      (e) =>
+        e.from_facility_id === selectedNode ||
+        e.to_facility_id === selectedNode,
+    );
+  }, [data, selectedNode]);
+
+  const edgeTotalPages = Math.max(
+    1,
+    Math.ceil(visibleEdges.length / EDGE_PAGE_SIZE),
+  );
+  const clampedEdgePage = Math.min(edgePage, edgeTotalPages);
+  const pagedEdges = visibleEdges.slice(
+    (clampedEdgePage - 1) * EDGE_PAGE_SIZE,
+    clampedEdgePage * EDGE_PAGE_SIZE,
+  );
+  const edgeStartIdx =
+    visibleEdges.length === 0 ? 0 : (clampedEdgePage - 1) * EDGE_PAGE_SIZE + 1;
+  const edgeEndIdx = Math.min(
+    clampedEdgePage * EDGE_PAGE_SIZE,
+    visibleEdges.length,
+  );
+
+  const hhiEntries = useMemo(() => {
+    if (!data) return [];
+    return Object.entries(
+      data.report.supplier_dependency_summary.hhi_by_medicine,
+    );
+  }, [data]);
+
   return (
     <PageContainer>
       <GlassSurface level="base" heroShape>
@@ -61,7 +106,18 @@ export default function NetworkPage() {
           title="Network Bottleneck Intelligence & Vulnerability"
           description="Module 08 structural graph diagnostics highlighting chronic corridor disruptions, isolated nodes, single-supplier concentration (HHI), and persistent shortage dependencies."
           actions={
-            data && <Chip tone="neutral">As of {data.report.as_of_date}</Chip>
+            data && (
+              <div className="flex-row" style={{ flexWrap: "wrap" }}>
+                <Chip tone="neutral">
+                  Snapshot Date:{" "}
+                  {formatDisplayDate(
+                    data.report.as_of_date,
+                    DEFAULT_DISPLAY_TIMEZONE,
+                  )}
+                </Chip>
+                <Chip tone="hypothetical">Simulated Data</Chip>
+              </div>
+            )
           }
         />
       </GlassSurface>
@@ -70,7 +126,7 @@ export default function NetworkPage() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
             gap: "var(--space-4)",
           }}
         >
@@ -78,38 +134,94 @@ export default function NetworkPage() {
             blobTone={1}
             label="Critical Findings"
             value={data.report.critical_findings}
-            sublabel={`${data.report.high_findings} high · ${data.report.medium_findings} medium`}
+            sublabel={`${data.report.high_findings} high · ${data.report.medium_findings} medium · ${data.report.low_findings} low`}
           />
           <MetricDisplay
             blobTone={2}
-            label="Single-Route Corridors"
+            label="Directed Transit Links"
             value={
-              data.report.network_dependency_summary.single_route_link_count
+              data.report.network_dependency_summary.directed_transit_links
             }
-            sublabel={`${data.report.network_dependency_summary.total_edges} total transit links`}
+            sublabel={
+              <Tooltip text="Directed corridors handle single-way inter-facility transfers; structural dependency graph edges also include facility-medicine and supplier relationships.">
+                <span>
+                  {
+                    data.report.network_dependency_summary
+                      .single_route_link_count
+                  }{" "}
+                  single-path ·{" "}
+                  {data.report.network_dependency_summary.total_edges}{" "}
+                  structural graph edges{" "}
+                  <Info
+                    size={12}
+                    aria-hidden="true"
+                    style={{ display: "inline", verticalAlign: "middle" }}
+                  />
+                </span>
+              </Tooltip>
+            }
           />
           <MetricDisplay
             blobTone={3}
-            label="Fragmentation"
-            value={
-              data.report.network_dependency_summary
-                .network_fragmentation_components
+            label="Graph Connectivity"
+            value={`${data.report.network_dependency_summary.weakly_connected_components} weak`}
+            sublabel={
+              <Tooltip text="Weakly connected components ignore edge direction; strongly connected components require two-way transfer paths; disconnected components mark isolated islands.">
+                <span>
+                  {
+                    data.report.network_dependency_summary
+                      .strongly_connected_components
+                  }{" "}
+                  strong ·{" "}
+                  {
+                    data.report.network_dependency_summary
+                      .disconnected_components
+                  }{" "}
+                  disconnected{" "}
+                  <Info
+                    size={12}
+                    aria-hidden="true"
+                    style={{ display: "inline", verticalAlign: "middle" }}
+                  />
+                </span>
+              </Tooltip>
             }
-            sublabel="Connected regional sub-graphs"
           />
           <MetricDisplay
             blobTone={4}
-            label="Single-Supplier Meds"
-            value={
-              data.report.supplier_dependency_summary.single_supplier_medicines
+            label="Single-Supplier / High HHI"
+            value={`${data.report.supplier_dependency_summary.single_supplier_medicines} / ${data.report.supplier_dependency_summary.high_concentration_medicines}`}
+            sublabel={
+              <Tooltip text="Herfindahl-Hirschman Index (HHI = sum of squared supplier share). Single-supplier medicines automatically have HHI = 1.00 (maximum concentration).">
+                <span>
+                  {
+                    data.report.supplier_dependency_summary
+                      .medicines_with_suppliers
+                  }{" "}
+                  medicines sourced · HHI{" "}
+                  {hhiEntries
+                    .slice(0, 3)
+                    .map(
+                      ([m, v]) => `${m}: ${v !== null ? v.toFixed(2) : "N/A"}`,
+                    )
+                    .join(" · ")}{" "}
+                  <Info
+                    size={12}
+                    aria-hidden="true"
+                    style={{ display: "inline", verticalAlign: "middle" }}
+                  />
+                </span>
+              </Tooltip>
             }
-            sublabel={`${data.report.supplier_dependency_summary.high_concentration_medicines} high-HHI medicines`}
           />
         </div>
       )}
 
       <Surface variant="opaque" padding="md">
-        <div className="form-grid" style={{ alignItems: "end" }}>
+        <div
+          className="form-grid"
+          style={{ alignItems: "end", justifyContent: "space-between" }}
+        >
           <Select
             label="Filter Finding Severity"
             value={severityFilter}
@@ -121,11 +233,22 @@ export default function NetworkPage() {
             <option value="MEDIUM">Medium</option>
             <option value="LOW">Low</option>
           </Select>
-          {selectedNode && (
-            <div className="flex-row">
-              <Chip tone="accent">Filtered to node: {selectedNode}</Chip>
-            </div>
-          )}
+
+          <div className="flex-row" style={{ flexWrap: "wrap" }}>
+            {selectedNode && (
+              <>
+                <Chip tone="accent">Filtered to node: {selectedNode}</Chip>
+                <Button size="sm" onClick={() => setSelectedNode(null)}>
+                  Clear node filter
+                </Button>
+              </>
+            )}
+            {severityFilter && (
+              <Button size="sm" onClick={() => setSeverityFilter("")}>
+                Reset severity
+              </Button>
+            )}
+          </div>
         </div>
       </Surface>
 
@@ -141,14 +264,52 @@ export default function NetworkPage() {
               <div className="stack-sm">
                 <SectionHeader
                   title="Regional Topology & Corridor Exposure"
-                  description="Select any facility node below the diagram to filter findings for that facility."
+                  description="Select any facility node (click or press Enter) to filter findings and transit links for that facility."
+                  actions={
+                    <Button
+                      size="sm"
+                      aria-pressed={showNodeTable}
+                      onClick={() => setShowNodeTable((v) => !v)}
+                    >
+                      {showNodeTable ? "View Schematic" : "View Node Table"}
+                    </Button>
+                  }
                 />
-                <NetworkTopologySvg
-                  nodes={data.nodes}
-                  edges={data.edges}
-                  selectedNodeId={selectedNode}
-                  onSelectNode={setSelectedNode}
-                />
+                {!showNodeTable ? (
+                  <NetworkTopologySvg
+                    nodes={data.nodes}
+                    edges={data.edges}
+                    selectedNodeId={selectedNode}
+                    onSelectNode={setSelectedNode}
+                  />
+                ) : (
+                  <Table label="Regional facility node summary">
+                    <thead>
+                      <tr>
+                        <th scope="col">Node</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Usable Stock</th>
+                        <th scope="col">Risk Tier</th>
+                        <th scope="col">Bottlenecks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.nodes.map((node) => (
+                        <tr key={node.node_id}>
+                          <td className="mono">{node.node_id}</td>
+                          <td>{node.node_type}</td>
+                          <td className="num-tabular">{node.usable_stock}</td>
+                          <td>
+                            <StatusBadge status={node.risk_tier} />
+                          </td>
+                          <td className="num-tabular">
+                            {node.bottleneck_count}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                )}
               </div>
             </Surface>
 
@@ -156,7 +317,7 @@ export default function NetworkPage() {
               <div className="stack-sm">
                 <SectionHeader
                   title="Transit Corridors & Concentration Metrics"
-                  description={data.report.simulation_disclaimer}
+                  description={`Showing ${edgeStartIdx}–${edgeEndIdx} of ${visibleEdges.length} directed transit links. ${data.report.simulation_disclaimer}`}
                 />
                 <Table label="Directed transit links">
                   <thead>
@@ -170,7 +331,7 @@ export default function NetworkPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.edges.map((e) => (
+                    {pagedEdges.map((e) => (
                       <tr key={e.link_id}>
                         <td className="mono">{e.link_id}</td>
                         <td>
@@ -184,6 +345,14 @@ export default function NetworkPage() {
                     ))}
                   </tbody>
                 </Table>
+                {visibleEdges.length > EDGE_PAGE_SIZE && (
+                  <TablePagination
+                    page={clampedEdgePage}
+                    totalPages={edgeTotalPages}
+                    totalItems={visibleEdges.length}
+                    onPageChange={setEdgePage}
+                  />
+                )}
               </div>
             </Surface>
           </div>
@@ -199,6 +368,19 @@ export default function NetworkPage() {
                   illustration="network"
                   title="No bottlenecks match active filters"
                   description="Clear the node or severity filter to view all detected regional structural vulnerabilities."
+                  action={
+                    (selectedNode || severityFilter) && (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setSelectedNode(null);
+                          setSeverityFilter("");
+                        }}
+                      >
+                        Reset all filters
+                      </Button>
+                    )
+                  }
                 />
               ) : (
                 <div className="stack-sm">
@@ -210,9 +392,13 @@ export default function NetworkPage() {
                     >
                       <div
                         className="flex-between"
-                        style={{ marginBottom: "8px" }}
+                        style={{
+                          marginBottom: "8px",
+                          flexWrap: "wrap",
+                          gap: "8px",
+                        }}
                       >
-                        <div className="flex-row">
+                        <div className="flex-row" style={{ flexWrap: "wrap" }}>
                           <strong>{finding.title}</strong>
                           <Chip tone="neutral">{finding.finding_type}</Chip>
                         </div>
@@ -232,7 +418,10 @@ export default function NetworkPage() {
                       >
                         {finding.summary}
                       </p>
-                      <div className="flex-row" style={{ marginBottom: "8px" }}>
+                      <div
+                        className="flex-row"
+                        style={{ marginBottom: "8px", flexWrap: "wrap" }}
+                      >
                         <Chip tone="neutral">
                           Evidence: {finding.evidence_classification}
                         </Chip>
